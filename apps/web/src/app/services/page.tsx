@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Star, Tag, Wrench } from 'lucide-react';
+import { CheckCircle2, Star, Tag, Trash2, Wrench } from 'lucide-react';
 import { formatINR } from '@navjivan/shared';
 import { useAuth } from '@/lib/auth-context';
 import { apiFetch } from '@/lib/api';
@@ -71,6 +71,16 @@ export default function ServicesPage() {
     });
     setNotice(`Booked ${selectedService.name}!`);
     setSelectedService(null);
+    await loadData();
+  };
+
+  const handleDeleteBooking = async (bookingId: string) => {
+    if (!token || !window.confirm('Cancel and remove this booking?')) return;
+    await apiFetch(`/api/marketplace/bookings/${bookingId}`, {
+      method: 'DELETE',
+      token,
+    });
+    setNotice('Booking cancelled');
     await loadData();
   };
 
@@ -218,9 +228,19 @@ export default function ServicesPage() {
                     {b.couponCode ? ` • Coupon ${b.couponCode}` : ''}
                   </div>
                 </div>
-                <span className="font-bold text-emerald-700">
-                  {formatINR(b.finalPaise)}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-emerald-700">
+                    {formatINR(b.finalPaise)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteBooking(b.id)}
+                    className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
+                    title="Cancel Booking"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>

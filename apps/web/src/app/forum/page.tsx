@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { BarChart3, Heart, MessageCircle, Pin, Send } from 'lucide-react';
+import { BarChart3, Check, Heart, MessageCircle, Pencil, Pin, Send, Trash2, X } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
 import { apiFetch } from '@/lib/api';
 
@@ -44,6 +44,11 @@ export default function ForumPage() {
   const [commentInputs, setCommentInputs] = useState<Record<string, string>>(
     {},
   );
+  const [editingPost, setEditingPost] = useState<{
+    id: string;
+    content: string;
+    category: string;
+  } | null>(null);
 
   const isAdmin =
     user?.role === 'COMMITTEE_ADMIN' || user?.role === 'SUPER_ADMIN';
@@ -115,6 +120,29 @@ export default function ForumPage() {
       body: JSON.stringify({ content: text }),
     });
     setCommentInputs((prev) => ({ ...prev, [postId]: '' }));
+    await loadPosts();
+  };
+
+  const handleSavePostEdit = async () => {
+    if (!token || !editingPost || !editingPost.content.trim()) return;
+    await apiFetch(`/api/community/posts/${editingPost.id}`, {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify({
+        content: editingPost.content.trim(),
+        category: editingPost.category,
+      }),
+    });
+    setEditingPost(null);
+    await loadPosts();
+  };
+
+  const handleDeletePost = async (postId: string) => {
+    if (!token || !window.confirm('Delete this post?')) return;
+    await apiFetch(`/api/community/posts/${postId}`, {
+      method: 'DELETE',
+      token,
+    });
     await loadPosts();
   };
 
@@ -220,12 +248,13 @@ export default function ForumPage() {
             (s, o) => s + o.votesCount,
             0,
           );
+          const canModify = isAdmin || post.author.id === user?.id;
           return (
             <article
               key={post.id}
               className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <div>
                   <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
                     {post.author.name}
@@ -241,14 +270,71 @@ export default function ForumPage() {
                     })}
                   </div>
                 </div>
-                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-700">
-                  {post.category}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-700">
+                    {post.category}
+                  </span>
+                  {canModify && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingPost({
+                            id: post.id,
+                            content: post.content,
+                            category: post.category,
+                          })
+                        }
+                        className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-emerald-700"
+                        title="Edit Post"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeletePost(post.id)}
+                        className="rounded-lg p-1 text-rose-500 hover:bg-rose-50"
+                        title="Delete Post"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
 
-              <p className="mt-3 whitespace-pre-line text-sm text-slate-800">
-                {post.content}
-              </p>
+              {editingPost?.id === post.id ? (
+                <div className="mt-3 space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3">
+                  <textarea
+                    rows={3}
+                    value={editingPost.content}
+                    onChange={(e) =>
+                      setEditingPost({ ...editingPost, content: e.target.value })
+                    }
+                    className="w-full rounded-lg border border-slate-300 bg-white p-2 text-sm"
+                  />
+                  <div className="flex justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleSavePostEdit}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white"
+                    >
+                      <Check className="h-3.5 w-3.5" /> Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingPost(null)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs text-slate-600"
+                    >
+                      <X className="h-3.5 w-3.5" /> Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-3 whitespace-pre-line text-sm text-slate-800">
+                  {post.content}
+                </p>
+              )}
 
               {post.pollOptions.length > 0 && (
                 <div className="mt-3 space-y-2">

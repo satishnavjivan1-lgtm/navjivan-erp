@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Alert,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -15,18 +16,24 @@ interface PostItem {
   id: string;
   category: string;
   content: string;
-  author: { name: string };
+  author: { id?: string; name: string };
   flat: { flatNumber: string } | null;
   likesCount: number;
   comments: Array<{ id: string }>;
 }
 
 export default function MobileForumScreen() {
-  const { token, activeFlatId, activeMapping } = useMobileAuth();
+  const { token, user, activeFlatId, activeMapping } = useMobileAuth();
   const societyId = activeMapping?.flat.societyId;
+  const isAdmin =
+    user?.role === 'COMMITTEE_ADMIN' || user?.role === 'SUPER_ADMIN';
 
   const [posts, setPosts] = useState<PostItem[]>([]);
   const [content, setContent] = useState('');
+  const [editingPost, setEditingPost] = useState<{
+    id: string;
+    content: string;
+  } | null>(null);
 
   const loadPosts = useCallback(async () => {
     if (!token || !societyId) return;
@@ -66,6 +73,35 @@ export default function MobileForumScreen() {
     await loadPosts();
   };
 
+  const handleSaveEdit = async () => {
+    if (!token || !editingPost || !editingPost.content.trim()) return;
+    await apiFetch(`/api/community/posts/${editingPost.id}`, {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify({ content: editingPost.content.trim() }),
+    });
+    setEditingPost(null);
+    await loadPosts();
+  };
+
+  const handleDelete = (postId: string) => {
+    Alert.alert('Delete Post', 'Are you sure you want to delete this post?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          if (!token) return;
+          await apiFetch(`/api/community/posts/${postId}`, {
+            method: 'DELETE',
+            token,
+          });
+          await loadPosts();
+        },
+      },
+    ]);
+  };
+
   if (!token) {
     return (
       <SafeAreaView style={styles.emptyWrap}>
@@ -92,25 +128,66 @@ export default function MobileForumScreen() {
           </Pressable>
         </View>
 
-        {posts.map((p) => (
-          <View key={p.id} style={styles.card}>
-            <View style={styles.cardHead}>
-              <Text style={styles.author}>
-                {p.author.name} {p.flat ? `(${p.flat.flatNumber})` : ''}
-              </Text>
-              <Text style={styles.cat}>{p.category}</Text>
+        {posts.map((p) => {
+          const canModify = isAdmin || p.author.id === user?.id;
+          return (
+            <View key={p.id} style={styles.card}>
+              <View style={styles.cardHead}>
+                <Text style={styles.author}>
+                  {p.author.name} {p.flat ? `(${p.flat.flatNumber})` : ''}
+                </Text>
+                <Text style={styles.cat}>{p.category}</Text>
+              </View>
+              {editingPost?.id === p.id ? (
+                <View style={styles.editBox}>
+                  <TextInput
+                    value={editingPost.content}
+                    onChangeText={(text) =>
+                      setEditingPost({ ...editingPost, content: text })
+                    }
+                    multiline
+                    style={styles.editInput}
+                  />
+                  <View style={styles.editBtns}>
+                    <Pressable style={styles.saveBtn} onPress={handleSaveEdit}>
+                      <Text style={styles.saveBtnText}>Save</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.cancelBtn}
+                      onPress={() => setEditingPost(null)}
+                    >
+                      <Text style={styles.cancelBtnText}>Cancel</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : (
+                <Text style={styles.body}>{p.content}</Text>
+              )}
+              <View style={styles.actions}>
+                <Pressable onPress={() => handleLike(p.id)}>
+                  <Text style={styles.actionText}>♡ {p.likesCount}</Text>
+                </Pressable>
+                <Text style={styles.actionText}>
+                  💬 {p.comments.length}
+                </Text>
+                {canModify && (
+                  <>
+                    <Pressable
+                      onPress={() =>
+                        setEditingPost({ id: p.id, content: p.content })
+                      }
+                    >
+                      <Text style={styles.editLink}>Edit</Text>
+                    </Pressable>
+                    <Pressable onPress={() => handleDelete(p.id)}>
+                      <Text style={styles.deleteLink}>Delete</Text>
+                    </Pressable>
+                  </>
+                )}
+              </View>
             </View>
-            <Text style={styles.body}>{p.content}</Text>
-            <View style={styles.actions}>
-              <Pressable onPress={() => handleLike(p.id)}>
-                <Text style={styles.actionText}>♡ {p.likesCount}</Text>
-              </Pressable>
-              <Text style={styles.actionText}>
-                💬 {p.comments.length}
-              </Text>
-            </View>
-          </View>
-        ))}
+          );
+        })}
       </ScrollView>
     </SafeAreaView>
   );
@@ -156,4 +233,30 @@ const styles = StyleSheet.create({
   body: { fontSize: 14, color: '#334155' },
   actions: { flexDirection: 'row', gap: 16, marginTop: 10 },
   actionText: { fontSize: 12, fontWeight: '600', color: '#475569' },
+  editLink: { fontSize: 12, fontWeight: '700', color: '#047857' },
+  deleteLink: { fontSize: 12, fontWeight: '700', color: '#e11d48' },
+  editBox: { gap: 8, marginTop: 4 },
+  editInput: {
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 10,
+    padding: 8,
+    fontSize: 13,
+  },
+  editBtns: { flexDirection: 'row', gap: 8 },
+  saveBtn: {
+    backgroundColor: '#059669',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  saveBtnText: { color: '#ffffff', fontSize: 12, fontWeight: '700' },
+  cancelBtn: {
+    backgroundColor: '#e2e8f0',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  cancelBtnText: { color: '#334155', fontSize: 12, fontWeight: '600' },
 });

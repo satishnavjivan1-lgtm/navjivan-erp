@@ -36,12 +36,41 @@ const OnboardResidentSchema = z.object({
 });
 
 const UpdateMappingSchema = z.object({
+  name: z.string().trim().min(2).max(80).optional(),
+  phone: z.string().trim().regex(/^\+?[0-9]{10,13}$/).optional(),
+  flatId: z.string().min(1).optional(),
   approvalStatus: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(),
   committeeRole: z
     .enum(['CHAIRMAN', 'SECRETARY', 'TREASURER', 'MEMBER'])
     .nullable()
     .optional(),
   residentType: z.enum(['OWNER', 'TENANT', 'FAMILY_MEMBER']).optional(),
+});
+
+const UpdateWingSchema = z.object({
+  name: z.string().trim().min(1).max(20),
+});
+
+const UpdateFlatSchema = z.object({
+  flatNumber: z.string().trim().min(1).max(20).optional(),
+  floor: z.number().int().min(0).max(100).optional(),
+  areaSqFt: z.number().int().min(100).max(20000).optional(),
+  unitType: z.string().trim().min(1).max(30).optional(),
+});
+
+const UpdateContactSchema = z.object({
+  category: z
+    .enum([
+      'EMERGENCY',
+      'SECURITY',
+      'HOUSEKEEPING',
+      'CAR_CLEANING',
+      'MAINTENANCE',
+    ])
+    .optional(),
+  name: z.string().trim().min(2).max(80).optional(),
+  phone: z.string().trim().min(3).max(20).optional(),
+  roleTitle: z.string().trim().max(80).nullable().optional(),
 });
 
 const CreateContactSchema = z.object({
@@ -80,6 +109,33 @@ adminRouter.post(
   },
 );
 
+adminRouter.patch(
+  '/wings/:wingId',
+  validateBody(UpdateWingSchema),
+  async (req, res) => {
+    const wingId = String(req.params.wingId);
+    const { name } = req.body as z.infer<typeof UpdateWingSchema>;
+    const wing = await prisma.wing.update({
+      where: { id: wingId },
+      data: { name: name.toUpperCase() },
+    });
+    res.json({ wing });
+  },
+);
+
+adminRouter.delete('/wings/:wingId', async (req, res) => {
+  const wingId = String(req.params.wingId);
+  const flatCount = await prisma.flat.count({ where: { wingId } });
+  if (flatCount > 0) {
+    res.status(400).json({
+      error: `Wing has ${flatCount} flat(s). Delete flats first before removing the wing.`,
+    });
+    return;
+  }
+  await prisma.wing.delete({ where: { id: wingId } });
+  res.json({ deleted: true });
+});
+
 adminRouter.get('/societies/:societyId/flats', async (req, res) => {
   const societyId = String(req.params.societyId);
   const flats = await prisma.flat.findMany({
@@ -117,6 +173,32 @@ adminRouter.post(
     res.status(201).json({ flat });
   },
 );
+
+adminRouter.patch(
+  '/flats/:flatId',
+  validateBody(UpdateFlatSchema),
+  async (req, res) => {
+    const flatId = String(req.params.flatId);
+    const body = req.body as z.infer<typeof UpdateFlatSchema>;
+    const flat = await prisma.flat.update({
+      where: { id: flatId },
+      data: {
+        ...(body.flatNumber ? { flatNumber: body.flatNumber.toUpperCase() } : {}),
+        ...(body.floor !== undefined ? { floor: body.floor } : {}),
+        ...(body.areaSqFt !== undefined ? { areaSqFt: body.areaSqFt } : {}),
+        ...(body.unitType ? { unitType: body.unitType } : {}),
+      },
+      include: { wing: true },
+    });
+    res.json({ flat });
+  },
+);
+
+adminRouter.delete('/flats/:flatId', async (req, res) => {
+  const flatId = String(req.params.flatId);
+  await prisma.flat.delete({ where: { id: flatId } });
+  res.json({ deleted: true });
+});
 
 adminRouter.get('/societies/:societyId/residents', async (req, res) => {
   const societyId = String(req.params.societyId);
@@ -184,9 +266,31 @@ adminRouter.patch(
     const mappingId = String(req.params.mappingId);
     const body = req.body as z.infer<typeof UpdateMappingSchema>;
 
+    const existing = await prisma.residentFlatMapping.findUnique({
+      where: { id: mappingId },
+    });
+    if (!existing) {
+      res.status(404).json({ error: 'Resident mapping not found' });
+      return;
+    }
+
+    if (body.name || body.phone || body.committeeRole !== undefined) {
+      await prisma.user.update({
+        where: { id: existing.userId },
+        data: {
+          ...(body.name ? { name: body.name } : {}),
+          ...(body.phone ? { phone: body.phone } : {}),
+          ...(body.committeeRole !== undefined
+            ? { role: body.committeeRole ? 'COMMITTEE_ADMIN' : 'RESIDENT' }
+            : {}),
+        },
+      });
+    }
+
     const updated = await prisma.residentFlatMapping.update({
       where: { id: mappingId },
       data: {
+        ...(body.flatId ? { flatId: body.flatId } : {}),
         ...(body.approvalStatus ? { approvalStatus: body.approvalStatus } : {}),
         ...(body.residentType ? { residentType: body.residentType } : {}),
         ...(body.committeeRole !== undefined
@@ -199,16 +303,15 @@ adminRouter.patch(
       },
     });
 
-    if (body.committeeRole !== undefined) {
-      await prisma.user.update({
-        where: { id: updated.userId },
-        data: { role: body.committeeRole ? 'COMMITTEE_ADMIN' : 'RESIDENT' },
-      });
-    }
-
     res.json({ resident: updated });
   },
 );
+
+adminRouter.delete('/residents/:mappingId', async (req, res) => {
+  const mappingId = String(req.params.mappingId);
+  await prisma.residentFlatMapping.delete({ where: { id: mappingId } });
+  res.json({ deleted: true });
+});
 
 adminRouter.post(
   '/societies/:societyId/contacts',
@@ -235,6 +338,20 @@ const ReviewProofSchema = z.object({
   decision: z.enum(['APPROVED', 'REJECTED']),
   reviewNotes: z.string().max(300).optional(),
 });
+
+adminRouter.patch(
+  '/contacts/:contactId',
+  validateBody(UpdateContactSchema),
+  async (req, res) => {
+    const contactId = String(req.params.contactId);
+    const body = req.body as z.infer<typeof UpdateContactSchema>;
+    const contact = await prisma.societyContact.update({
+      where: { id: contactId },
+      data: body,
+    });
+    res.json({ contact });
+  },
+);
 
 adminRouter.delete('/contacts/:contactId', async (req, res) => {
   const contactId = String(req.params.contactId);

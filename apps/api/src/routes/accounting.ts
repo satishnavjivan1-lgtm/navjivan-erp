@@ -145,6 +145,53 @@ accountingRouter.post(
   },
 );
 
+accountingRouter.patch(
+  '/vendors/:vendorId',
+  validateBody(CreateVendorSchema.partial()),
+  async (req, res) => {
+    const vendorId = String(req.params.vendorId);
+    const body = req.body as Partial<z.infer<typeof CreateVendorSchema>>;
+    const vendor = await prisma.vendor.update({
+      where: { id: vendorId },
+      data: body,
+    });
+    res.json({ vendor });
+  },
+);
+
+accountingRouter.delete('/vendors/:vendorId', async (req, res) => {
+  const vendorId = String(req.params.vendorId);
+  await prisma.vendor.delete({ where: { id: vendorId } });
+  res.json({ deleted: true });
+});
+
+accountingRouter.patch(
+  '/expenses/:expenseId',
+  validateBody(CreateExpenseSchema.partial()),
+  async (req, res) => {
+    const expenseId = String(req.params.expenseId);
+    const body = req.body as Partial<z.infer<typeof CreateExpenseSchema>>;
+    const expense = await prisma.societyExpense.update({
+      where: { id: expenseId },
+      data: {
+        ...(body.vendorId !== undefined ? { vendorId: body.vendorId || null } : {}),
+        ...(body.category ? { category: body.category } : {}),
+        ...(body.title ? { title: body.title } : {}),
+        ...(body.amountPaise !== undefined ? { amountPaise: body.amountPaise } : {}),
+        ...(body.refNumber !== undefined ? { refNumber: body.refNumber } : {}),
+      },
+      include: { vendor: { select: { name: true } } },
+    });
+    res.json({ expense });
+  },
+);
+
+accountingRouter.delete('/expenses/:expenseId', async (req, res) => {
+  const expenseId = String(req.params.expenseId);
+  await prisma.societyExpense.delete({ where: { id: expenseId } });
+  res.json({ deleted: true });
+});
+
 accountingRouter.get('/societies/:societyId/export/csv', async (req, res) => {
   const societyId = String(req.params.societyId);
   const [transactions, expenses] = await Promise.all([

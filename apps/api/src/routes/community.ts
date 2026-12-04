@@ -22,8 +22,17 @@ const CreateCommentSchema = z.object({
 });
 
 const UpdateTicketSchema = z.object({
-  status: z.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED']),
+  status: z.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED']).optional(),
   resolutionNote: z.string().trim().max(500).optional(),
+  title: z.string().trim().min(3).max(120).optional(),
+  description: z.string().trim().min(5).max(2000).optional(),
+  category: z.string().trim().min(2).max(50).optional(),
+  priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']).optional(),
+});
+
+const UpdatePostSchema = z.object({
+  content: z.string().trim().min(1).max(3000),
+  category: z.enum(['FORUM', 'NOTICE', 'MARKETPLACE', 'PROPERTIES', 'POLL']).optional(),
 });
 
 const CreateAmenitySchema = z.object({
@@ -206,6 +215,54 @@ communityRouter.post(
   },
 );
 
+communityRouter.patch(
+  '/posts/:postId',
+  validateBody(UpdatePostSchema),
+  async (req: AuthenticatedRequest, res) => {
+    const postId = String(req.params.postId);
+    const body = req.body as z.infer<typeof UpdatePostSchema>;
+    const existing = await prisma.forumPost.findUnique({ where: { id: postId } });
+    if (!existing) {
+      res.status(404).json({ error: 'Post not found' });
+      return;
+    }
+    const isAdmin =
+      req.auth!.role === 'COMMITTEE_ADMIN' || req.auth!.role === 'SUPER_ADMIN';
+    if (existing.authorId !== req.auth!.userId && !isAdmin) {
+      res.status(403).json({ error: 'Not allowed to edit this post' });
+      return;
+    }
+    const post = await prisma.forumPost.update({
+      where: { id: postId },
+      data: {
+        content: body.content,
+        ...(body.category ? { category: body.category } : {}),
+      },
+    });
+    res.json({ post });
+  },
+);
+
+communityRouter.delete(
+  '/posts/:postId',
+  async (req: AuthenticatedRequest, res) => {
+    const postId = String(req.params.postId);
+    const existing = await prisma.forumPost.findUnique({ where: { id: postId } });
+    if (!existing) {
+      res.status(404).json({ error: 'Post not found' });
+      return;
+    }
+    const isAdmin =
+      req.auth!.role === 'COMMITTEE_ADMIN' || req.auth!.role === 'SUPER_ADMIN';
+    if (existing.authorId !== req.auth!.userId && !isAdmin) {
+      res.status(403).json({ error: 'Not allowed to delete this post' });
+      return;
+    }
+    await prisma.forumPost.delete({ where: { id: postId } });
+    res.json({ deleted: true });
+  },
+);
+
 // --- HELPDESK TICKETS ---
 
 communityRouter.get('/tickets', async (req: AuthenticatedRequest, res) => {
@@ -265,20 +322,62 @@ communityRouter.post(
 
 communityRouter.patch(
   '/tickets/:ticketId',
-  requireRole('COMMITTEE_ADMIN', 'SUPER_ADMIN'),
   validateBody(UpdateTicketSchema),
-  async (req, res) => {
+  async (req: AuthenticatedRequest, res) => {
     const ticketId = String(req.params.ticketId);
     const body = req.body as z.infer<typeof UpdateTicketSchema>;
+    const existing = await prisma.helpdeskTicket.findUnique({
+      where: { id: ticketId },
+    });
+    if (!existing) {
+      res.status(404).json({ error: 'Ticket not found' });
+      return;
+    }
+    const isAdmin =
+      req.auth!.role === 'COMMITTEE_ADMIN' || req.auth!.role === 'SUPER_ADMIN';
+    if (existing.createdById !== req.auth!.userId && !isAdmin) {
+      res.status(403).json({ error: 'Not allowed to update this ticket' });
+      return;
+    }
     const ticket = await prisma.helpdeskTicket.update({
       where: { id: ticketId },
       data: {
-        status: body.status,
-        resolutionNote: body.resolutionNote,
-        ...(body.status === 'RESOLVED' ? { resolvedAt: new Date() } : {}),
+        ...(body.title ? { title: body.title } : {}),
+        ...(body.description ? { description: body.description } : {}),
+        ...(body.category ? { category: body.category } : {}),
+        ...(body.priority ? { priority: body.priority } : {}),
+        ...(isAdmin && body.status ? { status: body.status } : {}),
+        ...(isAdmin && body.resolutionNote !== undefined
+          ? { resolutionNote: body.resolutionNote }
+          : {}),
+        ...(isAdmin && body.status === 'RESOLVED'
+          ? { resolvedAt: new Date() }
+          : {}),
       },
     });
     res.json({ ticket });
+  },
+);
+
+communityRouter.delete(
+  '/tickets/:ticketId',
+  async (req: AuthenticatedRequest, res) => {
+    const ticketId = String(req.params.ticketId);
+    const existing = await prisma.helpdeskTicket.findUnique({
+      where: { id: ticketId },
+    });
+    if (!existing) {
+      res.status(404).json({ error: 'Ticket not found' });
+      return;
+    }
+    const isAdmin =
+      req.auth!.role === 'COMMITTEE_ADMIN' || req.auth!.role === 'SUPER_ADMIN';
+    if (existing.createdById !== req.auth!.userId && !isAdmin) {
+      res.status(403).json({ error: 'Not allowed to delete this ticket' });
+      return;
+    }
+    await prisma.helpdeskTicket.delete({ where: { id: ticketId } });
+    res.json({ deleted: true });
   },
 );
 
@@ -319,6 +418,40 @@ communityRouter.post(
       },
     });
     res.status(201).json({ amenity });
+  },
+);
+
+communityRouter.patch(
+  '/amenities/:amenityId',
+  requireRole('COMMITTEE_ADMIN', 'SUPER_ADMIN'),
+  validateBody(CreateAmenitySchema.partial()),
+  async (req, res) => {
+    const amenityId = String(req.params.amenityId);
+    const body = req.body as Partial<z.infer<typeof CreateAmenitySchema>>;
+    const amenity = await prisma.amenity.update({
+      where: { id: amenityId },
+      data: {
+        ...(body.name ? { name: body.name } : {}),
+        ...(body.description !== undefined ? { description: body.description } : {}),
+        ...(body.feePaise !== undefined
+          ? { feePaise: body.feePaise, requiresPaid: body.feePaise > 0 }
+          : {}),
+        ...(body.maxCapacity !== undefined
+          ? { maxCapacity: body.maxCapacity }
+          : {}),
+      },
+    });
+    res.json({ amenity });
+  },
+);
+
+communityRouter.delete(
+  '/amenities/:amenityId',
+  requireRole('COMMITTEE_ADMIN', 'SUPER_ADMIN'),
+  async (req, res) => {
+    const amenityId = String(req.params.amenityId);
+    await prisma.amenity.delete({ where: { id: amenityId } });
+    res.json({ deleted: true });
   },
 );
 
@@ -374,5 +507,34 @@ communityRouter.post(
       },
     });
     res.status(201).json({ document });
+  },
+);
+
+communityRouter.patch(
+  '/documents/:docId',
+  requireRole('COMMITTEE_ADMIN', 'SUPER_ADMIN'),
+  validateBody(CreateDocumentSchema.partial()),
+  async (req, res) => {
+    const docId = String(req.params.docId);
+    const body = req.body as Partial<z.infer<typeof CreateDocumentSchema>>;
+    const document = await prisma.societyDocument.update({
+      where: { id: docId },
+      data: {
+        ...(body.title ? { title: body.title } : {}),
+        ...(body.category ? { category: body.category } : {}),
+        ...(body.fileUrl ? { fileUrl: body.fileUrl } : {}),
+      },
+    });
+    res.json({ document });
+  },
+);
+
+communityRouter.delete(
+  '/documents/:docId',
+  requireRole('COMMITTEE_ADMIN', 'SUPER_ADMIN'),
+  async (req, res) => {
+    const docId = String(req.params.docId);
+    await prisma.societyDocument.delete({ where: { id: docId } });
+    res.json({ deleted: true });
   },
 );

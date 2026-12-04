@@ -137,6 +137,71 @@ marketplaceRouter.post(
   },
 );
 
+marketplaceRouter.patch(
+  '/properties/:listingId',
+  validateBody(CreatePropertySchema.partial()),
+  async (req: AuthenticatedRequest, res) => {
+    const listingId = String(req.params.listingId);
+    const existing = await prisma.propertyListing.findUnique({
+      where: { id: listingId },
+    });
+    if (!existing) {
+      res.status(404).json({ error: 'Property listing not found' });
+      return;
+    }
+    const isAdmin =
+      req.auth!.role === 'COMMITTEE_ADMIN' || req.auth!.role === 'SUPER_ADMIN';
+    if (existing.postedById !== req.auth!.userId && !isAdmin) {
+      res.status(403).json({ error: 'Not allowed to edit this listing' });
+      return;
+    }
+    const body = req.body as Partial<z.infer<typeof CreatePropertySchema>>;
+    const listing = await prisma.propertyListing.update({
+      where: { id: listingId },
+      data: {
+        ...(body.propertyCategory
+          ? { propertyCategory: body.propertyCategory }
+          : {}),
+        ...(body.intent ? { intent: body.intent } : {}),
+        ...(body.bhk !== undefined ? { bhk: body.bhk } : {}),
+        ...(body.buildingType !== undefined
+          ? { buildingType: body.buildingType }
+          : {}),
+        ...(body.commercialType !== undefined
+          ? { commercialType: body.commercialType }
+          : {}),
+        ...(body.city ? { city: body.city } : {}),
+        ...(body.pricePaise !== undefined ? { pricePaise: body.pricePaise } : {}),
+        ...(body.description ? { description: body.description } : {}),
+        ...(body.contactPhone ? { contactPhone: body.contactPhone } : {}),
+      },
+    });
+    res.json({ listing });
+  },
+);
+
+marketplaceRouter.delete(
+  '/properties/:listingId',
+  async (req: AuthenticatedRequest, res) => {
+    const listingId = String(req.params.listingId);
+    const existing = await prisma.propertyListing.findUnique({
+      where: { id: listingId },
+    });
+    if (!existing) {
+      res.status(404).json({ error: 'Property listing not found' });
+      return;
+    }
+    const isAdmin =
+      req.auth!.role === 'COMMITTEE_ADMIN' || req.auth!.role === 'SUPER_ADMIN';
+    if (existing.postedById !== req.auth!.userId && !isAdmin) {
+      res.status(403).json({ error: 'Not allowed to delete this listing' });
+      return;
+    }
+    await prisma.propertyListing.delete({ where: { id: listingId } });
+    res.json({ deleted: true });
+  },
+);
+
 marketplaceRouter.get('/rent-estimate', (req, res) => {
   const bhk = String(req.query.bhk || '2 BHK');
   const areaSqFt = Number(req.query.areaSqFt || 1100);
@@ -213,5 +278,29 @@ marketplaceRouter.post(
     });
 
     res.status(201).json({ booking });
+  },
+);
+
+marketplaceRouter.delete(
+  '/bookings/:bookingId',
+  async (req: AuthenticatedRequest, res) => {
+    const bookingId = String(req.params.bookingId);
+    const existing = await prisma.serviceBooking.findUnique({
+      where: { id: bookingId },
+    });
+    if (!existing) {
+      res.status(404).json({ error: 'Booking not found' });
+      return;
+    }
+    if (
+      existing.userId !== req.auth!.userId &&
+      req.auth!.role !== 'COMMITTEE_ADMIN' &&
+      req.auth!.role !== 'SUPER_ADMIN'
+    ) {
+      res.status(403).json({ error: 'Not allowed to cancel booking' });
+      return;
+    }
+    await prisma.serviceBooking.delete({ where: { id: bookingId } });
+    res.json({ deleted: true });
   },
 );

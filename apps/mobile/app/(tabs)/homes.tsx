@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Alert,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -14,6 +15,7 @@ import { apiFetch } from '../../src/lib/api';
 
 interface PropertyItem {
   id: string;
+  postedById: string;
   propertyCategory: string;
   intent: string;
   bhk: string | null;
@@ -25,8 +27,15 @@ interface PropertyItem {
 
 export default function MobileHomesScreen() {
   const { token, user, activeFlatId, activeMapping } = useMobileAuth();
+  const isAdmin =
+    user?.role === 'COMMITTEE_ADMIN' || user?.role === 'SUPER_ADMIN';
   const [listings, setListings] = useState<PropertyItem[]>([]);
   const [description, setDescription] = useState('');
+  const [editing, setEditing] = useState<{
+    id: string;
+    description: string;
+    priceRupees: string;
+  } | null>(null);
 
   const loadListings = useCallback(async () => {
     if (!token) return;
@@ -63,6 +72,38 @@ export default function MobileHomesScreen() {
     await loadListings();
   };
 
+  const handleSaveEdit = async () => {
+    if (!token || !editing) return;
+    await apiFetch(`/api/marketplace/properties/${editing.id}`, {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify({
+        description: editing.description.trim(),
+        pricePaise: Math.round(Number(editing.priceRupees || 0) * 100),
+      }),
+    });
+    setEditing(null);
+    await loadListings();
+  };
+
+  const handleDelete = (id: string) => {
+    Alert.alert('Delete Listing', 'Remove this property listing?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          if (!token) return;
+          await apiFetch(`/api/marketplace/properties/${id}`, {
+            method: 'DELETE',
+            token,
+          });
+          await loadListings();
+        },
+      },
+    ]);
+  };
+
   if (!token) {
     return (
       <SafeAreaView style={styles.emptyWrap}>
@@ -89,18 +130,75 @@ export default function MobileHomesScreen() {
           </Pressable>
         </View>
 
-        {listings.map((item) => (
-          <View key={item.id} style={styles.card}>
-            <Text style={styles.tag}>
-              {item.propertyCategory} • {item.intent} • {item.city}
-            </Text>
-            <Text style={styles.headline}>
-              {item.bhk || item.commercialType} —{' '}
-              {formatINR(item.pricePaise, false)}
-            </Text>
-            <Text style={styles.desc}>{item.description}</Text>
-          </View>
-        ))}
+        {listings.map((item) => {
+          const canModify = isAdmin || item.postedById === user?.id;
+          return (
+            <View key={item.id} style={styles.card}>
+              <Text style={styles.tag}>
+                {item.propertyCategory} • {item.intent} • {item.city}
+              </Text>
+              <Text style={styles.headline}>
+                {item.bhk || item.commercialType} —{' '}
+                {formatINR(item.pricePaise, false)}
+              </Text>
+              {editing?.id === item.id ? (
+                <View style={styles.editBox}>
+                  <TextInput
+                    value={editing.priceRupees}
+                    onChangeText={(v) =>
+                      setEditing({ ...editing, priceRupees: v })
+                    }
+                    keyboardType="numeric"
+                    placeholder="Price (₹)"
+                    style={styles.editInput}
+                  />
+                  <TextInput
+                    value={editing.description}
+                    onChangeText={(v) =>
+                      setEditing({ ...editing, description: v })
+                    }
+                    multiline
+                    placeholder="Description"
+                    style={styles.editInput}
+                  />
+                  <View style={styles.editBtns}>
+                    <Pressable style={styles.saveBtn} onPress={handleSaveEdit}>
+                      <Text style={styles.saveBtnText}>Save</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.cancelBtn}
+                      onPress={() => setEditing(null)}
+                    >
+                      <Text style={styles.cancelBtnText}>Cancel</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : (
+                <>
+                  <Text style={styles.desc}>{item.description}</Text>
+                  {canModify && (
+                    <View style={styles.actions}>
+                      <Pressable
+                        onPress={() =>
+                          setEditing({
+                            id: item.id,
+                            description: item.description,
+                            priceRupees: String(Math.round(item.pricePaise / 100)),
+                          })
+                        }
+                      >
+                        <Text style={styles.editLink}>Edit</Text>
+                      </Pressable>
+                      <Pressable onPress={() => handleDelete(item.id)}>
+                        <Text style={styles.deleteLink}>Delete</Text>
+                      </Pressable>
+                    </View>
+                  )}
+                </>
+              )}
+            </View>
+          );
+        })}
       </ScrollView>
     </SafeAreaView>
   );
@@ -139,4 +237,31 @@ const styles = StyleSheet.create({
   tag: { fontSize: 10, fontWeight: '700', color: '#047857' },
   headline: { marginTop: 4, fontSize: 15, fontWeight: '700', color: '#0f172a' },
   desc: { marginTop: 4, fontSize: 13, color: '#475569' },
+  actions: { flexDirection: 'row', gap: 16, marginTop: 8 },
+  editLink: { fontSize: 12, fontWeight: '700', color: '#047857' },
+  deleteLink: { fontSize: 12, fontWeight: '700', color: '#e11d48' },
+  editBox: { gap: 8, marginTop: 8 },
+  editInput: {
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 10,
+    padding: 8,
+    fontSize: 13,
+  },
+  editBtns: { flexDirection: 'row', gap: 8 },
+  saveBtn: {
+    backgroundColor: '#059669',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  saveBtnText: { color: '#ffffff', fontSize: 12, fontWeight: '700' },
+  cancelBtn: {
+    backgroundColor: '#e2e8f0',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  cancelBtnText: { color: '#334155', fontSize: 12, fontWeight: '600' },
 });

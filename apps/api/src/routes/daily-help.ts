@@ -28,6 +28,24 @@ const CreateDailyHelpSchema = z.object({
   experienceYears: z.number().int().min(0).max(50).default(1),
 });
 
+const UpdateDailyHelpSchema = z.object({
+  name: z.string().trim().min(2).max(80).optional(),
+  phone: z.string().trim().nullable().optional(),
+  category: z
+    .enum([
+      'COOK',
+      'MAID',
+      'NANNY',
+      'STAFF',
+      'MILKMAN',
+      'DRIVER',
+      'CAR_CLEANER',
+    ])
+    .optional(),
+  experienceYears: z.number().int().min(0).max(50).optional(),
+  isVerified: z.boolean().optional(),
+});
+
 const AssignFlatSchema = z.object({
   flatId: z.string().min(1),
   timeSlot: z.string().trim().max(40).optional(),
@@ -76,6 +94,27 @@ dailyHelpRouter.post(
     res.status(201).json({ dailyHelp });
   },
 );
+
+dailyHelpRouter.patch(
+  '/:id',
+  validateBody(UpdateDailyHelpSchema),
+  async (req, res) => {
+    const id = String(req.params.id);
+    const body = req.body as z.infer<typeof UpdateDailyHelpSchema>;
+    const dailyHelp = await prisma.dailyHelp.update({
+      where: { id },
+      data: body,
+      include: { _count: { select: { assignments: true } } },
+    });
+    res.json({ dailyHelp });
+  },
+);
+
+dailyHelpRouter.delete('/:id', async (req, res) => {
+  const id = String(req.params.id);
+  await prisma.dailyHelp.delete({ where: { id } });
+  res.json({ deleted: true });
+});
 
 dailyHelpRouter.post(
   '/:id/assign',

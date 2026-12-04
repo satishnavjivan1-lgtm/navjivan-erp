@@ -1,13 +1,14 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Building2, Calculator, Home, Phone, Plus } from 'lucide-react';
+import { Building2, Calculator, Check, Home, Pencil, Phone, Plus, Trash2, X } from 'lucide-react';
 import { formatINR } from '@navjivan/shared';
 import { useAuth } from '@/lib/auth-context';
 import { apiFetch } from '@/lib/api';
 
 interface ListingItem {
   id: string;
+  postedById: string;
   propertyCategory: 'RESIDENTIAL' | 'COMMERCIAL';
   intent: string;
   bhk: string | null;
@@ -48,6 +49,17 @@ export default function HomesPage() {
   const [listings, setListings] = useState<ListingItem[]>([]);
   const [intentFilter, setIntentFilter] = useState('ALL');
   const [showPostForm, setShowPostForm] = useState(false);
+  const [editingListing, setEditingListing] = useState<{
+    id: string;
+    intent: 'SALE' | 'RENT' | 'FLATMATES';
+    bhk: string;
+    city: string;
+    priceRupees: number;
+    description: string;
+    contactPhone: string;
+  } | null>(null);
+  const isAdmin =
+    user?.role === 'COMMITTEE_ADMIN' || user?.role === 'SUPER_ADMIN';
 
   const [form, setForm] = useState({
     propertyCategory: 'RESIDENTIAL' as 'RESIDENTIAL' | 'COMMERCIAL',
@@ -113,6 +125,33 @@ export default function HomesPage() {
     });
     setShowPostForm(false);
     setForm((prev) => ({ ...prev, description: '' }));
+    await loadData();
+  };
+
+  const handleSaveEdit = async () => {
+    if (!token || !editingListing) return;
+    await apiFetch(`/api/marketplace/properties/${editingListing.id}`, {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify({
+        intent: editingListing.intent,
+        bhk: editingListing.bhk || undefined,
+        city: editingListing.city.trim(),
+        pricePaise: Math.round(Number(editingListing.priceRupees) * 100),
+        description: editingListing.description.trim(),
+        contactPhone: editingListing.contactPhone.trim(),
+      }),
+    });
+    setEditingListing(null);
+    await loadData();
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!token || !window.confirm('Delete this property listing?')) return;
+    await apiFetch(`/api/marketplace/properties/${id}`, {
+      method: 'DELETE',
+      token,
+    });
     await loadData();
   };
 
@@ -364,39 +403,164 @@ export default function HomesPage() {
 
       {/* Listings */}
       <div className="grid gap-4 md:grid-cols-2">
-        {listings.map((item) => (
-          <div
-            key={item.id}
-            className="rounded-2xl border border-slate-200 bg-white p-5"
-          >
-            <div className="flex items-start justify-between">
-              <div>
-                <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                  <Building2 className="h-3 w-3" /> {item.propertyCategory} •{' '}
-                  {item.intent}
+        {listings.map((item) => {
+          const canModify = isAdmin || item.postedById === user?.id;
+          return editingListing?.id === item.id ? (
+            <div
+              key={item.id}
+              className="space-y-3 rounded-2xl border border-emerald-300 bg-emerald-50/40 p-5"
+            >
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={editingListing.intent}
+                  onChange={(e) =>
+                    setEditingListing({
+                      ...editingListing,
+                      intent: e.target.value as 'SALE' | 'RENT' | 'FLATMATES',
+                    })
+                  }
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                >
+                  <option value="RENT">RENT</option>
+                  <option value="SALE">SALE</option>
+                  <option value="FLATMATES">FLATMATES</option>
+                </select>
+                <select
+                  value={editingListing.city}
+                  onChange={(e) =>
+                    setEditingListing({
+                      ...editingListing,
+                      city: e.target.value,
+                    })
+                  }
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                >
+                  {CITIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min={0}
+                  value={editingListing.priceRupees}
+                  onChange={(e) =>
+                    setEditingListing({
+                      ...editingListing,
+                      priceRupees: Number(e.target.value),
+                    })
+                  }
+                  placeholder="Price (₹)"
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                />
+                <input
+                  type="tel"
+                  value={editingListing.contactPhone}
+                  onChange={(e) =>
+                    setEditingListing({
+                      ...editingListing,
+                      contactPhone: e.target.value,
+                    })
+                  }
+                  placeholder="Phone"
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              <textarea
+                rows={2}
+                value={editingListing.description}
+                onChange={(e) =>
+                  setEditingListing({
+                    ...editingListing,
+                    description: e.target.value,
+                  })
+                }
+                className="w-full rounded-lg border border-slate-300 bg-white p-2 text-xs"
+              />
+              <div className="flex justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleSaveEdit}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white"
+                >
+                  <Check className="h-3.5 w-3.5" /> Save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingListing(null)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-600"
+                >
+                  <X className="h-3.5 w-3.5" /> Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div
+              key={item.id}
+              className="rounded-2xl border border-slate-200 bg-white p-5"
+            >
+              <div className="flex items-start justify-between">
+                <div>
+                  <span className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                    <Building2 className="h-3 w-3" /> {item.propertyCategory} •{' '}
+                    {item.intent}
+                  </span>
+                  <h3 className="mt-2 text-base font-bold text-slate-900">
+                    {item.bhk || item.commercialType} in {item.city}
+                  </h3>
+                </div>
+                <div className="text-right text-base font-bold text-emerald-700">
+                  {formatINR(item.pricePaise, false)}
+                </div>
+              </div>
+              <p className="mt-2 text-sm text-slate-600">{item.description}</p>
+              <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
+                <span>
+                  Posted by {item.postedBy.name} • {item.buildingType}
                 </span>
-                <h3 className="mt-2 text-base font-bold text-slate-900">
-                  {item.bhk || item.commercialType} in {item.city}
-                </h3>
-              </div>
-              <div className="text-right text-base font-bold text-emerald-700">
-                {formatINR(item.pricePaise, false)}
+                <div className="flex items-center gap-1.5">
+                  {canModify && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingListing({
+                            id: item.id,
+                            intent: item.intent as 'SALE' | 'RENT' | 'FLATMATES',
+                            bhk: item.bhk || '2 BHK',
+                            city: item.city,
+                            priceRupees: Math.round(item.pricePaise / 100),
+                            description: item.description,
+                            contactPhone: item.contactPhone,
+                          })
+                        }
+                        className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-emerald-700"
+                        title="Edit Listing"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(item.id)}
+                        className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50"
+                        title="Delete Listing"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </>
+                  )}
+                  <a
+                    href={`tel:${item.contactPhone}`}
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700"
+                  >
+                    <Phone className="h-3.5 w-3.5" /> Contact
+                  </a>
+                </div>
               </div>
             </div>
-            <p className="mt-2 text-sm text-slate-600">{item.description}</p>
-            <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
-              <span>
-                Posted by {item.postedBy.name} • {item.buildingType}
-              </span>
-              <a
-                href={`tel:${item.contactPhone}`}
-                className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-700"
-              >
-                <Phone className="h-3.5 w-3.5" /> Contact
-              </a>
-            </div>
-          </div>
-        ))}
+          );
+        })}
         {listings.length === 0 && (
           <div className="col-span-2 rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
             No property listings yet. Click &ldquo;Post Your Property&rdquo; to
