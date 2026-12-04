@@ -64,7 +64,7 @@ export default function SocietyPage() {
             </h1>
             <p className="mt-1 text-sm text-slate-200">{society?.address}</p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <div className="rounded-xl bg-white/10 px-4 py-2 text-center">
               <div className="text-lg font-bold text-emerald-300">
                 {user?.profileCompletion ?? 100}%
@@ -154,7 +154,7 @@ export default function SocietyPage() {
               key={contact.id}
               className="flex items-center justify-between py-3"
             >
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-sm font-bold text-slate-700">
                   {contact.name.slice(0, 1).toUpperCase()}
                 </div>
