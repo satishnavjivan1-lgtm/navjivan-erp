@@ -73,7 +73,7 @@ git push -u origin main
 
 ### Step B: Web & Desktop (`apps/web`) ➔ Vercel
 1. [vercel.com](https://vercel.com) પર GitHub થી Login કરો ➔ **Add New Project** ➔ `navjivan-erp` સિલેક્ટ કરો.
-2. Root `vercel.json` પહેલેથી જ `installCommand`, `buildCommand` અને `outputDirectory` (`apps/web/.next`) સેટ કરી આપશે.
+2. **ખાસ (મહત્વનું):** **Root Directory** માં **Edit** ક્લિક કરીને **`apps/web`** સિલેક્ટ કરો (નહીંતર Vercel ને root `package.json` માં `next` મળશે નહીં). `apps/web/vercel.json` પહેલેથી સેટ કરેલું છે.
 3. **Environment Variables** માં ઉમેરો:
    - `NEXT_PUBLIC_API_URL` = `https://<your-api>.onrender.com` *(પાછળ `/` વગર)*
    - `NEXT_PUBLIC_APP_NAME` = `Navjivan ERP`
