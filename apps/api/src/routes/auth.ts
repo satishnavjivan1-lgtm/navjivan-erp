@@ -41,8 +41,10 @@ authRouter.post(
   validateBody(RequestOtpSchema),
   async (req, res) => {
     const { phone } = req.body as { phone: string };
-    const code =
-      process.env.NODE_ENV === 'production' ? generateOtpCode() : '123456';
+    const smsEnabled = process.env.SMS_ENABLED === 'true';
+    const code = smsEnabled
+      ? generateOtpCode()
+      : process.env.DEMO_OTP || '123456';
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
     await prisma.otpCode.create({
@@ -52,7 +54,7 @@ authRouter.post(
     res.json({
       message: 'OTP sent successfully',
       phone,
-      ...(process.env.NODE_ENV !== 'production' ? { devOtp: code } : {}),
+      ...(!smsEnabled ? { devOtp: code } : {}),
     });
   },
 );

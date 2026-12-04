@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "cd ../.. && npm install --no-audit --no-fund --legacy-peer-deps",
+  "buildCommand": "cd ../.. && npm run build --workspace=@navjivan/shared && npm run db:generate:pg --workspace=@navjivan/api && npm run build --workspace=@navjivan/api",
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api"
+    }
+  ]
+}

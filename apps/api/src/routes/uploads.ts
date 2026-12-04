@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -8,7 +9,9 @@ import { validateBody } from '../middleware/validate';
 
 export const uploadsRouter = Router();
 
-export const UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
+export const UPLOADS_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), 'navjivan-uploads')
+  : path.resolve(process.cwd(), 'uploads');
 
 const ALLOWED_MIME_EXT: Record<string, string> = {
   'image/jpeg': '.jpg',
