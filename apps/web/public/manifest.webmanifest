@@ -1,0 +1,9 @@
+{
+  "name": "Navjivan ERP",
+  "short_name": "Navjivan ERP",
+  "description": "Navjivan ERP — Society Management, Gate Security & Accounting",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#059669"
+}

@@ -1,0 +1,583 @@
+// Navjivan ERP — Complete Database Schema
+// Local Dev: SQLite ("file:./dev.db")
+// Production: Change provider to "postgresql" and set PostgreSQL DATABASE_URL.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Society {
+  id             String   @id @default(cuid())
+  name           String
+  code           String   @unique
+  address        String
+  city           String   @default("Ahmedabad")
+  pincode        String?
+  bannerUrl      String?
+  guardPhone     String?
+  emergencyPhone String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  wings            Wing[]
+  flats            Flat[]
+  contacts         SocietyContact[]
+  gatePasses       GatePass[]
+  visitorLogs      VisitorLog[]
+  dailyHelps       DailyHelp[]
+  sosAlerts        SosAlert[]
+  invoices         MaintenanceInvoice[]
+  ledgerEntries    LedgerEntry[]
+  transactions     PaymentTransaction[]
+  paymentProofs    OfflinePaymentProof[]
+  vendors          Vendor[]
+  expenses         SocietyExpense[]
+  forumPosts       ForumPost[]
+  helpdeskTickets  HelpdeskTicket[]
+  amenities        Amenity[]
+  documents        SocietyDocument[]
+  propertyListings PropertyListing[]
+}
+
+model Wing {
+  id        String   @id @default(cuid())
+  societyId String
+  name      String
+  createdAt DateTime @default(now())
+
+  society Society @relation(fields: [societyId], references: [id], onDelete: Cascade)
+  flats   Flat[]
+
+  @@unique([societyId, name])
+}
+
+model Flat {
+  id           String   @id @default(cuid())
+  societyId    String
+  wingId       String
+  flatNumber   String
+  floor        Int      @default(1)
+  areaSqFt     Int      @default(1000)
+  unitType     String   @default("2 BHK")
+  advancePaise Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  society             Society                   @relation(fields: [societyId], references: [id], onDelete: Cascade)
+  wing                Wing                      @relation(fields: [wingId], references: [id], onDelete: Cascade)
+  residents           ResidentFlatMapping[]
+  vehicles            Vehicle[]
+  gatePasses          GatePass[]
+  visitorLogs         VisitorLog[]
+  dailyHelpLinks      DailyHelpFlatAssignment[]
+  sosAlerts           SosAlert[]
+  invoices            MaintenanceInvoice[]
+  ledgerEntries       LedgerEntry[]
+  paymentTransactions PaymentTransaction[]
+  paymentProofs       OfflinePaymentProof[]
+  forumPosts          ForumPost[]
+  helpdeskTickets     HelpdeskTicket[]
+  amenityBookings     AmenityBooking[]
+  propertyListings    PropertyListing[]
+
+  @@unique([societyId, flatNumber])
+}
+
+model User {
+  id                String   @id @default(cuid())
+  phone             String   @unique
+  email             String?
+  name              String
+  avatarUrl         String?
+  role              String   @default("RESIDENT") // SUPER_ADMIN | COMMITTEE_ADMIN | RESIDENT | SECURITY_GUARD
+  isActive          Boolean  @default(true)
+  profileCompletion Int      @default(60)
+  fcmToken          String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  flatMappings       ResidentFlatMapping[]
+  vehicles           Vehicle[]
+  createdGatePasses  GatePass[]
+  guardedVisitorLogs VisitorLog[]          @relation("GuardVisitorLogs")
+  triggeredSos       SosAlert[]            @relation("TriggeredSos")
+  resolvedSos        SosAlert[]            @relation("ResolvedSos")
+  payments           PaymentTransaction[]
+  submittedProofs    OfflinePaymentProof[] @relation("SubmittedProofs")
+  reviewedProofs     OfflinePaymentProof[] @relation("ReviewedProofs")
+  forumPosts         ForumPost[]
+  pollVotes          PollVote[]
+  comments           PostComment[]
+  likes              PostLike[]
+  createdTickets     HelpdeskTicket[]      @relation("CreatedTickets")
+  assignedTickets    HelpdeskTicket[]      @relation("AssignedTickets")
+  amenityBookings    AmenityBooking[]
+  uploadedDocuments  SocietyDocument[]
+  propertyListings   PropertyListing[]
+  serviceBookings    ServiceBooking[]
+}
+
+model OtpCode {
+  id        String   @id @default(cuid())
+  phone     String
+  code      String
+  expiresAt DateTime
+  verified  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([phone])
+}
+
+model ResidentFlatMapping {
+  id             String   @id @default(cuid())
+  userId         String
+  flatId         String
+  residentType   String   @default("OWNER") // OWNER | TENANT | FAMILY_MEMBER
+  committeeRole  String? // CHAIRMAN | SECRETARY | TREASURER | MEMBER | null
+  isPrimary      Boolean  @default(false)
+  approvalStatus String   @default("APPROVED") // PENDING | APPROVED | REJECTED
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  flat Flat @relation(fields: [flatId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, flatId])
+}
+
+model Vehicle {
+  id            String   @id @default(cuid())
+  flatId        String
+  userId        String
+  vehicleNumber String
+  vehicleType   String   @default("FOUR_WHEELER") // TWO_WHEELER | FOUR_WHEELER
+  parkingSlot   String?
+  createdAt     DateTime @default(now())
+
+  flat Flat @relation(fields: [flatId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model SocietyContact {
+  id        String   @id @default(cuid())
+  societyId String
+  category  String // EMERGENCY | SECURITY | HOUSEKEEPING | CAR_CLEANING | MAINTENANCE
+  name      String
+  phone     String
+  roleTitle String?
+  avatarUrl String?
+  createdAt DateTime @default(now())
+
+  society Society @relation(fields: [societyId], references: [id], onDelete: Cascade)
+}
+
+model GatePass {
+  id           String   @id @default(cuid())
+  societyId    String
+  flatId       String
+  createdById  String
+  visitorName  String
+  visitorPhone String?
+  visitorType  String // GUEST | DELIVERY | CAB | SERVICE
+  pinCode      String
+  qrToken      String   @unique
+  frequency    String   @default("ONCE") // ONCE | FREQUENT
+  leaveAtGate  Boolean  @default(false)
+  status       String   @default("ACTIVE") // ACTIVE | USED | EXPIRED | CANCELLED
+  validFrom    DateTime @default(now())
+  validUntil   DateTime
+  createdAt    DateTime @default(now())
+
+  society     Society      @relation(fields: [societyId], references: [id], onDelete: Cascade)
+  flat        Flat         @relation(fields: [flatId], references: [id], onDelete: Cascade)
+  createdBy   User         @relation(fields: [createdById], references: [id])
+  visitorLogs VisitorLog[]
+
+  @@index([pinCode])
+}
+
+model VisitorLog {
+  id            String    @id @default(cuid())
+  societyId     String
+  flatId        String
+  gatePassId    String?
+  guardId       String?
+  visitorName   String
+  visitorPhone  String?
+  visitorType   String // GUEST | DELIVERY | CAB | SERVICE
+  vehicleNumber String?
+  photoUrl      String?
+  status        String    @default("PENDING_APPROVAL") // PENDING_APPROVAL | APPROVED | DENIED | LEAVE_AT_GATE | CHECKED_IN | CHECKED_OUT
+  checkInAt     DateTime  @default(now())
+  checkOutAt    DateTime?
+  notes         String?
+
+  society  Society   @relation(fields: [societyId], references: [id], onDelete: Cascade)
+  flat     Flat      @relation(fields: [flatId], references: [id], onDelete: Cascade)
+  gatePass GatePass? @relation(fields: [gatePassId], references: [id])
+  guard    User?     @relation("GuardVisitorLogs", fields: [guardId], references: [id])
+}
+
+model DailyHelp {
+  id              String   @id @default(cuid())
+  societyId       String
+  name            String
+  phone           String?
+  category        String // COOK | MAID | NANNY | STAFF | MILKMAN | DRIVER | CAR_CLEANER
+  avatarUrl       String?
+  experienceYears Int      @default(1)
+  isVerified      Boolean  @default(true)
+  badgeCode       String?
+  isInside        Boolean  @default(false)
+  createdAt       DateTime @default(now())
+
+  society     Society                   @relation(fields: [societyId], references: [id], onDelete: Cascade)
+  assignments DailyHelpFlatAssignment[]
+  attendances DailyHelpAttendance[]
+}
+
+model DailyHelpFlatAssignment {
+  id          String   @id @default(cuid())
+  dailyHelpId String
+  flatId      String
+  timeSlot    String?
+  createdAt   DateTime @default(now())
+
+  dailyHelp DailyHelp @relation(fields: [dailyHelpId], references: [id], onDelete: Cascade)
+  flat      Flat      @relation(fields: [flatId], references: [id], onDelete: Cascade)
+
+  @@unique([dailyHelpId, flatId])
+}
+
+model DailyHelpAttendance {
+  id          String    @id @default(cuid())
+  dailyHelpId String
+  checkInAt   DateTime  @default(now())
+  checkOutAt  DateTime?
+  notes       String?
+
+  dailyHelp DailyHelp @relation(fields: [dailyHelpId], references: [id], onDelete: Cascade)
+}
+
+model SosAlert {
+  id            String    @id @default(cuid())
+  societyId     String
+  flatId        String?
+  triggeredById String
+  alertType     String // MEDICAL | FIRE | SECURITY | LIFT_STUCK
+  message       String?
+  status        String    @default("ACTIVE") // ACTIVE | ACKNOWLEDGED | RESOLVED
+  resolvedById  String?
+  resolvedAt    DateTime?
+  createdAt     DateTime  @default(now())
+
+  society     Society @relation(fields: [societyId], references: [id], onDelete: Cascade)
+  flat        Flat?   @relation(fields: [flatId], references: [id])
+  triggeredBy User    @relation("TriggeredSos", fields: [triggeredById], references: [id])
+  resolvedBy  User?   @relation("ResolvedSos", fields: [resolvedById], references: [id])
+}
+
+model MaintenanceInvoice {
+  id            String   @id @default(cuid())
+  societyId     String
+  flatId        String
+  invoiceNumber String   @unique
+  title         String
+  billingPeriod String
+  dueDate       DateTime
+  totalPaise    Int
+  paidPaise     Int      @default(0)
+  status        String   @default("DUE") // DUE | PARTIAL | PAID | OVERDUE
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  society       Society           @relation(fields: [societyId], references: [id], onDelete: Cascade)
+  flat          Flat              @relation(fields: [flatId], references: [id], onDelete: Cascade)
+  lineItems     InvoiceLineItem[]
+  ledgerEntries LedgerEntry[]
+}
+
+model InvoiceLineItem {
+  id          String @id @default(cuid())
+  invoiceId   String
+  label       String
+  amountPaise Int
+
+  invoice MaintenanceInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+}
+
+model LedgerEntry {
+  id                String   @id @default(cuid())
+  societyId         String
+  flatId            String
+  invoiceId         String?
+  entryDate         DateTime @default(now())
+  title             String
+  description       String?
+  refNumber         String
+  direction         String // DEBIT | CREDIT
+  entryType         String // MAINTENANCE_BILL | PAYMENT | SOLAR_CREDIT | PENALTY | ADJUSTMENT
+  amountPaise       Int
+  balanceAfterPaise Int
+  createdAt         DateTime @default(now())
+
+  society Society             @relation(fields: [societyId], references: [id], onDelete: Cascade)
+  flat    Flat                @relation(fields: [flatId], references: [id], onDelete: Cascade)
+  invoice MaintenanceInvoice? @relation(fields: [invoiceId], references: [id])
+}
+
+model PaymentTransaction {
+  id               String   @id @default(cuid())
+  societyId        String
+  flatId           String
+  userId           String
+  amountPaise      Int
+  paymentMethod    String // UPI | CARD | NETBANKING | WALLET
+  gatewayOrderId   String?
+  gatewayPaymentId String?
+  receiptNumber    String   @unique
+  status           String   @default("SUCCESS") // PENDING | SUCCESS | FAILED
+  paidAt           DateTime @default(now())
+
+  society Society @relation(fields: [societyId], references: [id], onDelete: Cascade)
+  flat    Flat    @relation(fields: [flatId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id])
+}
+
+model OfflinePaymentProof {
+  id              String    @id @default(cuid())
+  societyId       String
+  flatId          String
+  submittedById   String
+  invoiceIdsJson  String // JSON string array of invoice IDs
+  amountPaise     Int
+  paymentMode     String // UPI | NEFT | IMPS | CHEQUE | CASH
+  referenceNumber String
+  proofUrl        String
+  notes           String?
+  status          String    @default("PENDING") // PENDING | APPROVED | REJECTED
+  reviewedById    String?
+  reviewNotes     String?
+  reviewedAt      DateTime?
+  createdAt       DateTime  @default(now())
+
+  society     Society @relation(fields: [societyId], references: [id], onDelete: Cascade)
+  flat        Flat    @relation(fields: [flatId], references: [id], onDelete: Cascade)
+  submittedBy User    @relation("SubmittedProofs", fields: [submittedById], references: [id])
+  reviewedBy  User?   @relation("ReviewedProofs", fields: [reviewedById], references: [id])
+}
+
+model Vendor {
+  id        String   @id @default(cuid())
+  societyId String
+  name      String
+  category  String
+  phone     String?
+  gstNumber String?
+  createdAt DateTime @default(now())
+
+  society  Society          @relation(fields: [societyId], references: [id], onDelete: Cascade)
+  expenses SocietyExpense[]
+}
+
+model SocietyExpense {
+  id          String   @id @default(cuid())
+  societyId   String
+  vendorId    String?
+  category    String
+  title       String
+  amountPaise Int
+  refNumber   String?
+  expenseDate DateTime @default(now())
+  status      String   @default("PAID")
+  createdAt   DateTime @default(now())
+
+  society Society @relation(fields: [societyId], references: [id], onDelete: Cascade)
+  vendor  Vendor? @relation(fields: [vendorId], references: [id])
+}
+
+model ForumPost {
+  id            String   @id @default(cuid())
+  societyId     String
+  authorId      String
+  flatId        String?
+  category      String // FORUM | NOTICE | MARKETPLACE | PROPERTIES | POLL
+  content       String
+  mediaUrlsJson String   @default("[]")
+  isPinned      Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  society     Society       @relation(fields: [societyId], references: [id], onDelete: Cascade)
+  author      User          @relation(fields: [authorId], references: [id])
+  flat        Flat?         @relation(fields: [flatId], references: [id])
+  pollOptions PollOption[]
+  comments    PostComment[]
+  likes       PostLike[]
+}
+
+model PollOption {
+  id     String @id @default(cuid())
+  postId String
+  label  String
+
+  post  ForumPost  @relation(fields: [postId], references: [id], onDelete: Cascade)
+  votes PollVote[]
+}
+
+model PollVote {
+  id        String   @id @default(cuid())
+  optionId  String
+  userId    String
+  createdAt DateTime @default(now())
+
+  option PollOption @relation(fields: [optionId], references: [id], onDelete: Cascade)
+  user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([optionId, userId])
+}
+
+model PostComment {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  content   String
+  createdAt DateTime @default(now())
+
+  post ForumPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User      @relation(fields: [userId], references: [id])
+}
+
+model PostLike {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  post ForumPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+}
+
+model HelpdeskTicket {
+  id             String    @id @default(cuid())
+  societyId      String
+  flatId         String
+  createdById    String
+  assignedToId   String?
+  category       String
+  title          String
+  description    String
+  photoUrl       String?
+  priority       String    @default("MEDIUM")
+  status         String    @default("OPEN") // OPEN | IN_PROGRESS | RESOLVED | CLOSED
+  resolutionNote String?
+  resolvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  society    Society @relation(fields: [societyId], references: [id], onDelete: Cascade)
+  flat       Flat    @relation(fields: [flatId], references: [id], onDelete: Cascade)
+  createdBy  User    @relation("CreatedTickets", fields: [createdById], references: [id])
+  assignedTo User?   @relation("AssignedTickets", fields: [assignedToId], references: [id])
+}
+
+model Amenity {
+  id           String   @id @default(cuid())
+  societyId    String
+  name         String
+  description  String?
+  feePaise     Int      @default(0)
+  maxCapacity  Int      @default(20)
+  openTime     String   @default("06:00")
+  closeTime    String   @default("22:00")
+  requiresPaid Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  society  Society          @relation(fields: [societyId], references: [id], onDelete: Cascade)
+  bookings AmenityBooking[]
+}
+
+model AmenityBooking {
+  id          String   @id @default(cuid())
+  amenityId   String
+  flatId      String
+  userId      String
+  bookingDate DateTime
+  timeSlot    String
+  status      String   @default("CONFIRMED") // CONFIRMED | CANCELLED
+  createdAt   DateTime @default(now())
+
+  amenity Amenity @relation(fields: [amenityId], references: [id], onDelete: Cascade)
+  flat    Flat    @relation(fields: [flatId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id])
+}
+
+model SocietyDocument {
+  id           String   @id @default(cuid())
+  societyId    String
+  title        String
+  category     String // BYE_LAWS | AGM_MINUTES | AUDIT_REPORT | CIRCULAR
+  fileUrl      String
+  uploadedById String
+  createdAt    DateTime @default(now())
+
+  society    Society @relation(fields: [societyId], references: [id], onDelete: Cascade)
+  uploadedBy User    @relation(fields: [uploadedById], references: [id])
+}
+
+model PropertyListing {
+  id               String    @id @default(cuid())
+  societyId        String?
+  postedById       String
+  flatId           String?
+  propertyCategory String // RESIDENTIAL | COMMERCIAL
+  intent           String // SALE | RENT | FLATMATES
+  bhk              String?
+  buildingType     String?
+  commercialType   String?
+  city             String    @default("Ahmedabad")
+  availableFrom    DateTime?
+  pricePaise       Int       @default(0)
+  description      String
+  contactPhone     String
+  status           String    @default("ACTIVE")
+  createdAt        DateTime  @default(now())
+
+  society  Society? @relation(fields: [societyId], references: [id])
+  postedBy User     @relation(fields: [postedById], references: [id])
+  flat     Flat?    @relation(fields: [flatId], references: [id])
+}
+
+model HomeServiceCategory {
+  id             String   @id @default(cuid())
+  name           String
+  slug           String   @unique
+  basePricePaise Int
+  rating         Float    @default(4.8)
+  description    String?
+  createdAt      DateTime @default(now())
+
+  bookings ServiceBooking[]
+}
+
+model ServiceBooking {
+  id             String   @id @default(cuid())
+  categoryId     String
+  userId         String
+  flatNumber     String
+  scheduledDate  DateTime
+  timeSlot       String
+  couponCode     String?
+  finalPaise     Int
+  status         String   @default("CONFIRMED")
+  createdAt      DateTime @default(now())
+
+  category HomeServiceCategory @relation(fields: [categoryId], references: [id])
+  user     User                @relation(fields: [userId], references: [id])
+}

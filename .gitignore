@@ -1,0 +1,12 @@
+node_modules
+.turbo
+dist
+.next
+.expo
+*.db
+*.db-journal
+.env
+.env.local
+coverage
+uploads/
+apps/api/uploads/

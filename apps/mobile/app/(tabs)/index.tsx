@@ -1,0 +1,401 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Pressable,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { router } from 'expo-router';
+import { formatINR } from '@navjivan/shared';
+import { useMobileAuth } from '../../src/lib/auth-context';
+import { apiFetch } from '../../src/lib/api';
+
+type QuickTab = 'VISITORS' | 'MY_BILLS' | 'SOCIETY' | 'SERVICES';
+
+export default function MobileHomeScreen() {
+  const {
+    token,
+    user,
+    activeFlatId,
+    activeMapping,
+    requestOtp,
+    loginWithOtp,
+    switchFlat,
+    logout,
+  } = useMobileAuth();
+
+  const [phone, setPhone] = useState('9825000202');
+  const [otp, setOtp] = useState('123456');
+  const [error, setError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<QuickTab>('VISITORS');
+  const [duePaise, setDuePaise] = useState(0);
+
+  const societyId = activeMapping?.flat.societyId;
+
+  useEffect(() => {
+    if (!token || !societyId) return;
+    apiFetch<{ dueSummary: { totalDuePaise: number } }>(
+      `/api/societies/${societyId}/overview?flatId=${activeFlatId || ''}`,
+      { token },
+    )
+      .then((res) => setDuePaise(res.dueSummary.totalDuePaise))
+      .catch(() => {});
+  }, [token, societyId, activeFlatId]);
+
+  const handleDemoLogin = async (demoPhone: string) => {
+    setError(null);
+    try {
+      const devOtp = await requestOtp(demoPhone);
+      await loginWithOtp(demoPhone, devOtp || '123456');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Login failed');
+    }
+  };
+
+  if (!user) {
+    return (
+      <SafeAreaView style={styles.authContainer}>
+        <StatusBar style="dark" />
+        <View style={styles.authCard}>
+          <Text style={styles.authTitle}>Navjivan ERP</Text>
+          <Text style={styles.authSub}>
+            Resident, Security Guard &amp; Society Portal
+          </Text>
+          {error ? <Text style={styles.errorText}>{error}</Text> : null}
+          <TextInput
+            value={phone}
+            onChangeText={setPhone}
+            placeholder="Mobile Number"
+            keyboardType="phone-pad"
+            style={styles.input}
+          />
+          <TextInput
+            value={otp}
+            onChangeText={setOtp}
+            placeholder="OTP (123456)"
+            keyboardType="number-pad"
+            style={styles.input}
+          />
+          <Pressable
+            style={styles.primaryBtn}
+            onPress={() => handleDemoLogin(phone)}
+          >
+            <Text style={styles.primaryBtnText}>Login with OTP</Text>
+          </Pressable>
+          <Pressable
+            style={styles.secondaryBtn}
+            onPress={() => handleDemoLogin('9825000202')}
+          >
+            <Text style={styles.secondaryBtnText}>
+              Quick Demo: Resident (J-202)
+            </Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <StatusBar style="dark" />
+      <ScrollView contentContainerStyle={styles.scrollContent}>
+        {/* Top Header */}
+        <View style={styles.header}>
+          <View style={styles.flatRow}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>
+                {user.name.slice(0, 1).toUpperCase()}
+              </Text>
+            </View>
+            <View>
+              <Text style={styles.flatTitle}>
+                {activeMapping?.flat.flatNumber || 'Navjivan'}
+              </Text>
+              <Text style={styles.societySub}>
+                {activeMapping?.flat.society.name}
+              </Text>
+            </View>
+          </View>
+          <Pressable onPress={logout} style={styles.logoutPill}>
+            <Text style={styles.logoutText}>Logout</Text>
+          </Pressable>
+        </View>
+
+        {/* Flat Switcher Pills if multiple flats */}
+        {user.flatMappings.length > 1 && (
+          <View style={styles.switcherRow}>
+            {user.flatMappings.map((m) => (
+              <Pressable
+                key={m.flatId}
+                onPress={() => switchFlat(m.flatId)}
+                style={[
+                  styles.flatPill,
+                  m.flatId === activeFlatId && styles.flatPillActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.flatPillText,
+                    m.flatId === activeFlatId && styles.flatPillTextActive,
+                  ]}
+                >
+                  {m.flat.flatNumber}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+
+        {/* Banner */}
+        <View style={styles.banner}>
+          <Text style={styles.bannerTag}>NAVJIVAN ERP</Text>
+          <Text style={styles.bannerTitle}>
+            {activeMapping?.flat.society.name || 'Navjivan Flats'}
+          </Text>
+          <Text style={styles.bannerSub}>
+            Smart Gate Security, Billing &amp; Community Portal
+          </Text>
+        </View>
+
+        {/* 4 Quick Switch Tabs */}
+        <View style={styles.card}>
+          <View style={styles.tabRow}>
+            {(['VISITORS', 'MY_BILLS', 'SOCIETY', 'SERVICES'] as QuickTab[]).map(
+              (tab) => (
+                <Pressable
+                  key={tab}
+                  onPress={() => setActiveTab(tab)}
+                  style={[
+                    styles.tabBtn,
+                    activeTab === tab && styles.tabBtnActive,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.tabText,
+                      activeTab === tab && styles.tabTextActive,
+                    ]}
+                  >
+                    {tab === 'VISITORS'
+                      ? 'Visitors'
+                      : tab === 'MY_BILLS'
+                        ? 'My Bills'
+                        : tab === 'SOCIETY'
+                          ? 'Society'
+                          : 'Services'}
+                  </Text>
+                </Pressable>
+              ),
+            )}
+          </View>
+
+          <View style={styles.gridRow}>
+            {activeTab === 'VISITORS' && (
+              <>
+                <ActionChip label="Pre-Approve" onPress={() => router.push('/gate')} />
+                <ActionChip label="Daily Help" onPress={() => router.push('/daily-help')} />
+                <ActionChip label="Gate Pass" onPress={() => router.push('/gate')} />
+              </>
+            )}
+            {activeTab === 'MY_BILLS' && (
+              <>
+                <ActionChip label="Maintenance" onPress={() => router.push('/payments')} />
+                <ActionChip label="Utility" onPress={() => router.push('/payments')} />
+                <ActionChip label="Pay Rent" onPress={() => router.push('/payments')} />
+              </>
+            )}
+            {activeTab === 'SOCIETY' && (
+              <>
+                <ActionChip label="Contacts" onPress={() => router.push('/society')} />
+                <ActionChip label="Committee" onPress={() => router.push('/society')} />
+                <ActionChip label="Directory" onPress={() => router.push('/society')} />
+              </>
+            )}
+            {activeTab === 'SERVICES' && (
+              <>
+                <ActionChip label="Cleaning" onPress={() => router.push('/services')} />
+                <ActionChip label="Plumbing" onPress={() => router.push('/services')} />
+                <ActionChip label="Painting" onPress={() => router.push('/services')} />
+              </>
+            )}
+          </View>
+        </View>
+
+        {/* Inline Due Strip */}
+        <Pressable
+          onPress={() => router.push('/payments')}
+          style={styles.dueStrip}
+        >
+          <View>
+            <Text style={styles.dueTitle}>
+              {formatINR(duePaise)} | Maintenance Bill
+            </Text>
+            <Text style={styles.dueSub}>
+              {duePaise > 0 ? 'DUE — Tap to pay' : 'All dues cleared'}
+            </Text>
+          </View>
+          <Text style={styles.payNowText}>Pay now ›</Text>
+        </Pressable>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function ActionChip({
+  label,
+  onPress,
+}: {
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable onPress={onPress} style={styles.actionChip}>
+      <Text style={styles.actionChipText}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  authContainer: {
+    flex: 1,
+    backgroundColor: '#f8fafc',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  authCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 18,
+    padding: 24,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  authTitle: { fontSize: 24, fontWeight: '700', color: '#0f172a' },
+  authSub: { marginTop: 4, fontSize: 13, color: '#64748b', marginBottom: 16 },
+  errorText: { color: '#be123c', fontSize: 13, marginBottom: 10 },
+  input: {
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 12,
+    fontSize: 15,
+  },
+  primaryBtn: {
+    backgroundColor: '#059669',
+    borderRadius: 12,
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+  primaryBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 15 },
+  secondaryBtn: {
+    marginTop: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    paddingVertical: 11,
+    alignItems: 'center',
+  },
+  secondaryBtnText: { color: '#334155', fontWeight: '600', fontSize: 13 },
+  container: { flex: 1, backgroundColor: '#f8fafc' },
+  scrollContent: { padding: 16, gap: 14 },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  flatRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  avatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#d1fae5',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarText: { fontWeight: '700', color: '#065f46' },
+  flatTitle: { fontSize: 17, fontWeight: '700', color: '#0f172a' },
+  societySub: { fontSize: 12, color: '#64748b' },
+  logoutPill: {
+    backgroundColor: '#f1f5f9',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  logoutText: { fontSize: 12, fontWeight: '600', color: '#475569' },
+  switcherRow: { flexDirection: 'row', gap: 8 },
+  flatPill: {
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    backgroundColor: '#ffffff',
+  },
+  flatPillActive: { borderColor: '#059669', backgroundColor: '#ecfdf5' },
+  flatPillText: { fontSize: 12, fontWeight: '600', color: '#475569' },
+  flatPillTextActive: { color: '#047857' },
+  banner: {
+    backgroundColor: '#065f46',
+    borderRadius: 18,
+    padding: 18,
+  },
+  bannerTag: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#a7f3d0',
+    letterSpacing: 1,
+  },
+  bannerTitle: {
+    marginTop: 6,
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  bannerSub: { marginTop: 4, fontSize: 12, color: '#d1fae5' },
+  card: {
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  tabRow: { flexDirection: 'row', gap: 6, marginBottom: 12 },
+  tabBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: '#f1f5f9',
+    alignItems: 'center',
+  },
+  tabBtnActive: { backgroundColor: '#059669' },
+  tabText: { fontSize: 12, fontWeight: '600', color: '#475569' },
+  tabTextActive: { color: '#ffffff' },
+  gridRow: { flexDirection: 'row', gap: 10 },
+  actionChip: {
+    flex: 1,
+    backgroundColor: '#f8fafc',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  actionChipText: { fontSize: 12, fontWeight: '600', color: '#0f172a' },
+  dueStrip: {
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#fde68a',
+    padding: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  dueTitle: { fontSize: 14, fontWeight: '700', color: '#0f172a' },
+  dueSub: { marginTop: 2, fontSize: 12, color: '#64748b' },
+  payNowText: { fontSize: 13, fontWeight: '700', color: '#047857' },
+});

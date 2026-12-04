@@ -1,0 +1,30 @@
+{
+  "name": "navjivan-erp",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "npm@11.16.0",
+  "description": "Navjivan ERP — Complete Society & Apartment Management Platform (Mobile App + Desktop/Web)",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:api": "npm run dev --workspace=@navjivan/api",
+    "dev:web": "npm run dev --workspace=@navjivan/web",
+    "dev:mobile": "npm run start --workspace=@navjivan/mobile",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "db:generate": "npm run db:generate --workspace=@navjivan/api",
+    "db:push": "npm run db:push --workspace=@navjivan/api",
+    "db:seed": "npm run db:seed --workspace=@navjivan/api",
+    "test:api": "npm test --workspace=@navjivan/api"
+  },
+  "devDependencies": {
+    "turbo": "^2.5.4",
+    "typescript": "^5.8.3"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

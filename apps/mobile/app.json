@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "Navjivan ERP",
+    "slug": "navjivan-erp",
+    "scheme": "navjivan-erp",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.navjivan.erp"
+    },
+    "android": {
+      "package": "com.navjivan.erp"
+    },
+    "plugins": ["expo-router"]
+  }
+}
