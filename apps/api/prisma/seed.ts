@@ -3,8 +3,222 @@ import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
+const BLOCK_CONFIG: Array<{ name: string; floors: number; flatsPerFloor: number }> = [
+  { name: 'A', floors: 10, flatsPerFloor: 4 },
+  { name: 'B', floors: 10, flatsPerFloor: 4 },
+  { name: 'C', floors: 10, flatsPerFloor: 10 },
+  { name: 'D', floors: 10, flatsPerFloor: 6 },
+];
+
+function buildFlatNumbers(): Array<{
+  wingName: string;
+  flatNumber: string;
+  floor: number;
+}> {
+  const result: Array<{ wingName: string; flatNumber: string; floor: number }> =
+    [];
+  for (const block of BLOCK_CONFIG) {
+    for (let floor = 1; floor <= block.floors; floor++) {
+      for (let unit = 1; unit <= block.flatsPerFloor; unit++) {
+        const code = floor * 100 + unit;
+        result.push({
+          wingName: block.name,
+          flatNumber: `${block.name}-${code}`,
+          floor,
+        });
+      }
+    }
+  }
+  return result;
+}
+
+async function cleanupOldFlatsAndWings(
+  societyId: string,
+  validFlatNumbers: Set<string>,
+) {
+  const existingFlats = await prisma.flat.findMany({
+    where: { societyId },
+    select: { id: true, flatNumber: true },
+  });
+
+  const obsoleteFlatIds = existingFlats
+    .filter((f) => !validFlatNumbers.has(f.flatNumber))
+    .map((f) => f.id);
+
+  if (obsoleteFlatIds.length > 0) {
+    await prisma.visitorLog.deleteMany({
+      where: { flatId: { in: obsoleteFlatIds } },
+    });
+    await prisma.gatePass.deleteMany({
+      where: { flatId: { in: obsoleteFlatIds } },
+    });
+    await prisma.sosAlert.deleteMany({
+      where: { flatId: { in: obsoleteFlatIds } },
+    });
+    await prisma.offlinePaymentProof.deleteMany({
+      where: { flatId: { in: obsoleteFlatIds } },
+    });
+    await prisma.paymentTransaction.deleteMany({
+      where: { flatId: { in: obsoleteFlatIds } },
+    });
+    await prisma.ledgerEntry.deleteMany({
+      where: { flatId: { in: obsoleteFlatIds } },
+    });
+    await prisma.maintenanceInvoice.deleteMany({
+      where: { flatId: { in: obsoleteFlatIds } },
+    });
+    await prisma.helpdeskTicket.deleteMany({
+      where: { flatId: { in: obsoleteFlatIds } },
+    });
+    await prisma.amenityBooking.deleteMany({
+      where: { flatId: { in: obsoleteFlatIds } },
+    });
+    await prisma.forumPost.deleteMany({
+      where: { flatId: { in: obsoleteFlatIds } },
+    });
+    await prisma.propertyListing.deleteMany({
+      where: { flatId: { in: obsoleteFlatIds } },
+    });
+    await prisma.flat.deleteMany({
+      where: { id: { in: obsoleteFlatIds } },
+    });
+  }
+
+  await prisma.wing.deleteMany({
+    where: {
+      societyId,
+      name: { notIn: BLOCK_CONFIG.map((b) => b.name) },
+    },
+  });
+}
+
+async function seedFlatBilling(
+  societyId: string,
+  flatId: string,
+  prefix: string,
+) {
+  await prisma.maintenanceInvoice.upsert({
+    where: { invoiceNumber: `INV/2026/${prefix}01` },
+    update: { flatId },
+    create: {
+      societyId,
+      flatId,
+      invoiceNumber: `INV/2026/${prefix}01`,
+      title: 'Colour Bill',
+      billingPeriod: 'Dec 2026',
+      dueDate: new Date('2026-12-08T00:00:00Z'),
+      totalPaise: 200000,
+      paidPaise: 0,
+      status: 'DUE',
+      lineItems: {
+        create: [
+          { label: 'Exterior Building Painting Charge', amountPaise: 200000 },
+        ],
+      },
+    },
+  });
+
+  await prisma.maintenanceInvoice.upsert({
+    where: { invoiceNumber: `INV/2026/${prefix}02` },
+    update: { flatId },
+    create: {
+      societyId,
+      flatId,
+      invoiceNumber: `INV/2026/${prefix}02`,
+      title: 'DECEMBER 26 MAINTENANCE',
+      billingPeriod: 'Dec 2026',
+      dueDate: new Date('2026-12-15T00:00:00Z'),
+      totalPaise: 95000,
+      paidPaise: 0,
+      status: 'DUE',
+      lineItems: {
+        create: [
+          { label: 'Monthly Maintenance Charge', amountPaise: 150000 },
+          { label: 'Solar Credit Adjustment', amountPaise: -55000 },
+        ],
+      },
+    },
+  });
+
+  const existingLedgerCount = await prisma.ledgerEntry.count({
+    where: { flatId },
+  });
+  if (existingLedgerCount === 0) {
+    await prisma.ledgerEntry.createMany({
+      data: [
+        {
+          societyId,
+          flatId,
+          entryDate: new Date('2026-09-14T10:00:00Z'),
+          title: 'Payment Successful.',
+          refNumber: `INV/${prefix}13`,
+          direction: 'CREDIT',
+          entryType: 'PAYMENT',
+          amountPaise: 150000,
+          balanceAfterPaise: 0,
+        },
+        {
+          societyId,
+          flatId,
+          entryDate: new Date('2026-10-01T10:00:00Z'),
+          title: 'Solar Credit',
+          refNumber: `INV/${prefix}83`,
+          direction: 'CREDIT',
+          entryType: 'SOLAR_CREDIT',
+          amountPaise: 55000,
+          balanceAfterPaise: -55000,
+        },
+        {
+          societyId,
+          flatId,
+          entryDate: new Date('2026-10-01T10:05:00Z'),
+          title: 'October 26 Maintenance Bill for the Period of October 2026',
+          refNumber: `INV/${prefix}82`,
+          direction: 'DEBIT',
+          entryType: 'MAINTENANCE_BILL',
+          amountPaise: 150000,
+          balanceAfterPaise: 95000,
+        },
+        {
+          societyId,
+          flatId,
+          entryDate: new Date('2026-10-13T10:00:00Z'),
+          title: 'Payment Successful.',
+          refNumber: `INV/${prefix}82`,
+          direction: 'CREDIT',
+          entryType: 'PAYMENT',
+          amountPaise: 95000,
+          balanceAfterPaise: 0,
+        },
+        {
+          societyId,
+          flatId,
+          entryDate: new Date('2026-11-01T10:00:00Z'),
+          title: 'Solar Credit',
+          refNumber: `SOLAR/${prefix}/1126`,
+          direction: 'CREDIT',
+          entryType: 'SOLAR_CREDIT',
+          amountPaise: 58000,
+          balanceAfterPaise: -58000,
+        },
+        {
+          societyId,
+          flatId,
+          entryDate: new Date('2026-11-01T10:05:00Z'),
+          title: 'November 26 Maintenance Bill for the Period of November 2026',
+          refNumber: `INV/${prefix}43`,
+          direction: 'DEBIT',
+          entryType: 'MAINTENANCE_BILL',
+          amountPaise: 150000,
+          balanceAfterPaise: 92000,
+        },
+      ],
+    });
+  }
+}
+
 async function main() {
-  console.log('Seeding Navjivan ERP database...');
+  console.log('Seeding Navjivan ERP database (Blocks A, B, C, D — 10 floors)...');
 
   const society = await prisma.society.upsert({
     where: { code: 'NAVJIVAN-01' },
@@ -20,43 +234,54 @@ async function main() {
     },
   });
 
-  const wingJ = await prisma.wing.upsert({
-    where: { societyId_name: { societyId: society.id, name: 'J' } },
-    update: {},
-    create: { societyId: society.id, name: 'J' },
-  });
+  const plannedFlats = buildFlatNumbers();
+  const validFlatNumbers = new Set(plannedFlats.map((f) => f.flatNumber));
 
-  const wingO = await prisma.wing.upsert({
-    where: { societyId_name: { societyId: society.id, name: 'O' } },
-    update: {},
-    create: { societyId: society.id, name: 'O' },
-  });
+  await cleanupOldFlatsAndWings(society.id, validFlatNumbers);
 
-  const flatJ202 = await prisma.flat.upsert({
-    where: { societyId_flatNumber: { societyId: society.id, flatNumber: 'J-202' } },
-    update: {},
-    create: {
-      societyId: society.id,
-      wingId: wingJ.id,
-      flatNumber: 'J-202',
-      floor: 2,
-      areaSqFt: 1110,
-      unitType: '2 BHK',
-    },
-  });
+  const wingIdByName = new Map<string, string>();
+  for (const block of BLOCK_CONFIG) {
+    const wing = await prisma.wing.upsert({
+      where: { societyId_name: { societyId: society.id, name: block.name } },
+      update: {},
+      create: { societyId: society.id, name: block.name },
+    });
+    wingIdByName.set(block.name, wing.id);
+  }
 
-  const flatO302 = await prisma.flat.upsert({
-    where: { societyId_flatNumber: { societyId: society.id, flatNumber: 'O-302' } },
-    update: {},
-    create: {
-      societyId: society.id,
-      wingId: wingO.id,
-      flatNumber: 'O-302',
-      floor: 3,
-      areaSqFt: 1110,
-      unitType: '2 BHK',
-    },
+  const existingValidFlats = await prisma.flat.findMany({
+    where: { societyId: society.id },
+    select: { id: true, flatNumber: true },
   });
+  const existingSet = new Set(existingValidFlats.map((f) => f.flatNumber));
+
+  const missingFlats = plannedFlats.filter(
+    (f) => !existingSet.has(f.flatNumber),
+  );
+  if (missingFlats.length > 0) {
+    await prisma.flat.createMany({
+      data: missingFlats.map((f) => ({
+        societyId: society.id,
+        wingId: wingIdByName.get(f.wingName)!,
+        flatNumber: f.flatNumber,
+        floor: f.floor,
+        areaSqFt: 1110,
+        unitType: '2 BHK',
+      })),
+    });
+  }
+
+  const allFlats = await prisma.flat.findMany({
+    where: { societyId: society.id },
+    select: { id: true, flatNumber: true },
+  });
+  const flatByNo = new Map(allFlats.map((f) => [f.flatNumber, f.id]));
+
+  const flatA101 = flatByNo.get('A-101')!;
+  const flatB101 = flatByNo.get('B-101')!;
+  const flatB102 = flatByNo.get('B-102')!;
+  const flatC101 = flatByNo.get('C-101')!;
+  const flatD101 = flatByNo.get('D-101')!;
 
   const chairman = await prisma.user.upsert({
     where: { phone: '9825000001' },
@@ -80,12 +305,25 @@ async function main() {
     },
   });
 
-  const resident = await prisma.user.upsert({
+  // Resident 1: Kirit Panchal (A-101 primary, B-102 secondary)
+  const resident1 = await prisma.user.upsert({
     where: { phone: '9825000202' },
-    update: {},
+    update: { name: 'Kirit Panchal' },
     create: {
       phone: '9825000202',
       name: 'Kirit Panchal',
+      role: 'RESIDENT',
+      profileCompletion: 100,
+    },
+  });
+
+  // Resident 2: Rajesh Patel (C-101 primary, D-101 secondary)
+  const resident2 = await prisma.user.upsert({
+    where: { phone: '9825000203' },
+    update: { name: 'Rajesh Patel' },
+    create: {
+      phone: '9825000203',
+      name: 'Rajesh Patel',
       role: 'RESIDENT',
       profileCompletion: 100,
     },
@@ -102,170 +340,71 @@ async function main() {
     },
   });
 
-  await prisma.residentFlatMapping.upsert({
-    where: { userId_flatId: { userId: chairman.id, flatId: flatJ202.id } },
-    update: {},
-    create: {
+  const mappings: Array<{
+    userId: string;
+    flatId: string;
+    residentType: string;
+    committeeRole: string | null;
+    isPrimary: boolean;
+  }> = [
+    {
       userId: chairman.id,
-      flatId: flatJ202.id,
+      flatId: flatA101,
       residentType: 'OWNER',
       committeeRole: 'CHAIRMAN',
       isPrimary: true,
     },
-  });
-
-  await prisma.residentFlatMapping.upsert({
-    where: { userId_flatId: { userId: treasurer.id, flatId: flatO302.id } },
-    update: {},
-    create: {
+    {
       userId: treasurer.id,
-      flatId: flatO302.id,
+      flatId: flatB101,
       residentType: 'OWNER',
       committeeRole: 'TREASURER',
       isPrimary: true,
     },
-  });
-
-  await prisma.residentFlatMapping.upsert({
-    where: { userId_flatId: { userId: resident.id, flatId: flatJ202.id } },
-    update: {},
-    create: {
-      userId: resident.id,
-      flatId: flatJ202.id,
+    {
+      userId: resident1.id,
+      flatId: flatA101,
       residentType: 'OWNER',
+      committeeRole: null,
       isPrimary: true,
     },
-  });
-
-  await prisma.residentFlatMapping.upsert({
-    where: { userId_flatId: { userId: resident.id, flatId: flatO302.id } },
-    update: {},
-    create: {
-      userId: resident.id,
-      flatId: flatO302.id,
+    {
+      userId: resident1.id,
+      flatId: flatB102,
       residentType: 'OWNER',
+      committeeRole: null,
       isPrimary: false,
     },
-  });
-
-  // Sample Invoices for J-202 totaling ₹2,950 (295000 paise)
-  await prisma.maintenanceInvoice.upsert({
-    where: { invoiceNumber: 'INV/2026/3601' },
-    update: {},
-    create: {
-      societyId: society.id,
-      flatId: flatJ202.id,
-      invoiceNumber: 'INV/2026/3601',
-      title: 'Colour Bill',
-      billingPeriod: 'Dec 2026',
-      dueDate: new Date('2026-12-08T00:00:00Z'),
-      totalPaise: 200000,
-      paidPaise: 0,
-      status: 'DUE',
-      lineItems: {
-        create: [{ label: 'Exterior Building Painting Charge', amountPaise: 200000 }],
-      },
+    {
+      userId: resident2.id,
+      flatId: flatC101,
+      residentType: 'OWNER',
+      committeeRole: null,
+      isPrimary: true,
     },
-  });
-
-  await prisma.maintenanceInvoice.upsert({
-    where: { invoiceNumber: 'INV/2026/3602' },
-    update: {},
-    create: {
-      societyId: society.id,
-      flatId: flatJ202.id,
-      invoiceNumber: 'INV/2026/3602',
-      title: 'DECEMBER 26 MAINTENANCE',
-      billingPeriod: 'Dec 2026',
-      dueDate: new Date('2026-12-15T00:00:00Z'),
-      totalPaise: 95000,
-      paidPaise: 0,
-      status: 'DUE',
-      lineItems: {
-        create: [
-          { label: 'Monthly Maintenance Charge', amountPaise: 150000 },
-          { label: 'Solar Credit Adjustment', amountPaise: -55000 },
-        ],
-      },
+    {
+      userId: resident2.id,
+      flatId: flatD101,
+      residentType: 'OWNER',
+      committeeRole: null,
+      isPrimary: false,
     },
-  });
+  ];
 
-  // Seed sample ledger entries if empty for J-202
-  const existingLedgerCount = await prisma.ledgerEntry.count({
-    where: { flatId: flatJ202.id },
-  });
-  if (existingLedgerCount === 0) {
-    await prisma.ledgerEntry.createMany({
-      data: [
-        {
-          societyId: society.id,
-          flatId: flatJ202.id,
-          entryDate: new Date('2026-09-14T10:00:00Z'),
-          title: 'Payment Successful.',
-          refNumber: 'INV/2613',
-          direction: 'CREDIT',
-          entryType: 'PAYMENT',
-          amountPaise: 150000,
-          balanceAfterPaise: 0,
-        },
-        {
-          societyId: society.id,
-          flatId: flatJ202.id,
-          entryDate: new Date('2026-10-01T10:00:00Z'),
-          title: 'Solar Credit',
-          refNumber: 'INV/3083',
-          direction: 'CREDIT',
-          entryType: 'SOLAR_CREDIT',
-          amountPaise: 55000,
-          balanceAfterPaise: -55000,
-        },
-        {
-          societyId: society.id,
-          flatId: flatJ202.id,
-          entryDate: new Date('2026-10-01T10:05:00Z'),
-          title: 'October 26 Maintenance Bill for the Period of October 2026',
-          refNumber: 'INV/3082',
-          direction: 'DEBIT',
-          entryType: 'MAINTENANCE_BILL',
-          amountPaise: 150000,
-          balanceAfterPaise: 95000,
-        },
-        {
-          societyId: society.id,
-          flatId: flatJ202.id,
-          entryDate: new Date('2026-10-13T10:00:00Z'),
-          title: 'Payment Successful.',
-          refNumber: 'INV/3082',
-          direction: 'CREDIT',
-          entryType: 'PAYMENT',
-          amountPaise: 95000,
-          balanceAfterPaise: 0,
-        },
-        {
-          societyId: society.id,
-          flatId: flatJ202.id,
-          entryDate: new Date('2026-11-01T10:00:00Z'),
-          title: 'Solar Credit',
-          refNumber: '0001243220261101093046',
-          direction: 'CREDIT',
-          entryType: 'SOLAR_CREDIT',
-          amountPaise: 58000,
-          balanceAfterPaise: -58000,
-        },
-        {
-          societyId: society.id,
-          flatId: flatJ202.id,
-          entryDate: new Date('2026-11-01T10:05:00Z'),
-          title: 'November 26 Maintenance Bill for the Period of November 2026',
-          refNumber: 'INV/3543',
-          direction: 'DEBIT',
-          entryType: 'MAINTENANCE_BILL',
-          amountPaise: 150000,
-          balanceAfterPaise: 92000,
-        },
-      ],
+  for (const m of mappings) {
+    await prisma.residentFlatMapping.upsert({
+      where: { userId_flatId: { userId: m.userId, flatId: m.flatId } },
+      update: {
+        residentType: m.residentType,
+        committeeRole: m.committeeRole,
+        isPrimary: m.isPrimary,
+      },
+      create: m,
     });
   }
+
+  await seedFlatBilling(society.id, flatA101, 'A101');
+  await seedFlatBilling(society.id, flatC101, 'C101');
 
   // Society Contacts
   const contactsCount = await prisma.societyContact.count({
@@ -353,7 +492,7 @@ async function main() {
   }
 
   console.log(
-    `Seed complete! Society: ${society.name}, Guard ID: ${guard.id}, Resident Phone: ${resident.phone}`,
+    `Seed complete! Society: ${society.name}, Total Flats: ${allFlats.length} (Blocks A, B, C, D), Resident 1: ${resident1.phone} (A-101), Resident 2: ${resident2.phone} (C-101), Guard: ${guard.id}`,
   );
 }
 

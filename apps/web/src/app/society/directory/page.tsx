@@ -63,7 +63,7 @@ export default function DirectoryPage() {
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search flat number (e.g. J-202) or resident name..."
+          placeholder="Search flat number (e.g. A-101) or resident name..."
           className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pr-4 pl-10 text-sm focus:border-emerald-500 focus:outline-none"
         />
       </div>

@@ -142,14 +142,22 @@ export function LoginGate() {
           <p className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">
             <ShieldCheck className="h-3.5 w-3.5" /> Quick Demo Login
           </p>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               disabled={busy}
               onClick={() => quickLogin('9825000202')}
               className="rounded-lg border border-slate-200 px-2 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
-              Resident (J-202)
+              Resident 1 (A-101)
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => quickLogin('9825000203')}
+              className="rounded-lg border border-slate-200 px-2 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Resident 2 (C-101)
             </button>
             <button
               type="button"

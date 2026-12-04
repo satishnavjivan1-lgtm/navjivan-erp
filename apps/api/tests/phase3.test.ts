@@ -187,7 +187,7 @@ test('Daily help attendance toggle & SOS alert lifecycle', async () => {
       societyId,
       flatId: resident.activeFlatId,
       alertType: 'MEDICAL',
-      message: 'Need medical assistance at J-202',
+      message: 'Need medical assistance at A-101',
     }),
   });
   assert.equal(sosRes.status, 201);

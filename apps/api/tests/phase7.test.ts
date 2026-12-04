@@ -95,7 +95,7 @@ test('Homes property posting, rent estimate & Home Services booking with coupon'
     headers,
     body: JSON.stringify({
       categoryId: targetService.id,
-      flatNumber: 'J-202',
+      flatNumber: 'A-101',
       scheduledDate: '2027-01-22T00:00:00.000Z',
       timeSlot: '10:00 AM - 12:00 PM',
       couponCode: 'NEWCLEAN10',

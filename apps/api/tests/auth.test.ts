@@ -70,11 +70,11 @@ test('OTP login, profile fetch, flat summary, and flat switching flow', async ()
     flat: { flatNumber: string };
     totalDuePaise: number;
   };
-  assert.equal(summary.flat.flatNumber, 'J-202');
+  assert.equal(summary.flat.flatNumber, 'A-101');
   assert.equal(summary.totalDuePaise, 295000);
 
   const secondFlat = authBody.user.flatMappings.find(
-    (m) => m.flat.flatNumber === 'O-302',
+    (m) => m.flat.flatNumber === 'B-102',
   );
   assert.ok(secondFlat);
 

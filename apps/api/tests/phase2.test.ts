@@ -90,14 +90,14 @@ test('Resident can fetch society overview, committee, contacts, and directory', 
   );
 
   const dirRes = await fetch(
-    `${baseUrl}/api/societies/${societyId}/directory?search=J-202`,
+    `${baseUrl}/api/societies/${societyId}/directory?search=A-101`,
     { headers },
   );
   assert.equal(dirRes.status, 200);
   const dirBody = (await dirRes.json()) as {
     flats: Array<{ flatNumber: string }>;
   };
-  assert.equal(dirBody.flats[0].flatNumber, 'J-202');
+  assert.equal(dirBody.flats[0].flatNumber, 'A-101');
 });
 
 test('Admin routes block regular residents and allow committee admins', async () => {
@@ -123,5 +123,5 @@ test('Admin routes block regular residents and allow committee admins', async ()
   const wingsBody = (await wingsRes.json()) as {
     wings: Array<{ name: string }>;
   };
-  assert.ok(wingsBody.wings.some((w) => w.name === 'J'));
+  assert.ok(wingsBody.wings.some((w) => w.name === 'A'));
 });

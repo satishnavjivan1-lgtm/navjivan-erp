@@ -63,7 +63,7 @@ export default function ServicesPage() {
       token,
       body: JSON.stringify({
         categoryId: selectedService.id,
-        flatNumber: activeMapping?.flat.flatNumber || 'J-202',
+        flatNumber: activeMapping?.flat.flatNumber || 'A-101',
         scheduledDate: new Date(scheduledDate).toISOString(),
         timeSlot,
         couponCode,

@@ -46,7 +46,7 @@ export default function MobileServicesScreen() {
         token,
         body: JSON.stringify({
           categoryId: service.id,
-          flatNumber: activeMapping?.flat.flatNumber || 'J-202',
+          flatNumber: activeMapping?.flat.flatNumber || 'A-101',
           scheduledDate: new Date().toISOString(),
           timeSlot: '10:00 AM - 12:00 PM',
           couponCode: 'NEWCLEAN10',

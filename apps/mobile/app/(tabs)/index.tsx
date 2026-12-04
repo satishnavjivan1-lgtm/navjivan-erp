@@ -91,7 +91,23 @@ export default function MobileHomeScreen() {
             onPress={() => handleDemoLogin('9825000202')}
           >
             <Text style={styles.secondaryBtnText}>
-              Quick Demo: Resident (J-202)
+              Quick Demo: Resident 1 (A-101)
+            </Text>
+          </Pressable>
+          <Pressable
+            style={styles.secondaryBtn}
+            onPress={() => handleDemoLogin('9825000203')}
+          >
+            <Text style={styles.secondaryBtnText}>
+              Quick Demo: Resident 2 (C-101)
+            </Text>
+          </Pressable>
+          <Pressable
+            style={styles.secondaryBtn}
+            onPress={() => handleDemoLogin('9825000999')}
+          >
+            <Text style={styles.secondaryBtnText}>
+              Quick Demo: Gate Guard
             </Text>
           </Pressable>
         </View>
