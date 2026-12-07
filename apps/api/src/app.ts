@@ -17,9 +17,9 @@ import { uploadsRouter, UPLOADS_DIR } from './routes/uploads';
 export function createApp() {
   const app = express();
 
-  const allowedOrigins = process.env.CORS_ORIGIN
+  const configuredOrigins = process.env.CORS_ORIGIN
     ? process.env.CORS_ORIGIN.split(',').map((o) => o.trim()).filter(Boolean)
-    : '*';
+    : ['*'];
 
   app.use(
     helmet({
@@ -28,7 +28,19 @@ export function createApp() {
   );
   app.use(
     cors({
-      origin: allowedOrigins,
+      origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        if (
+          configuredOrigins.includes('*') ||
+          configuredOrigins.includes(origin) ||
+          /^https:\/\/web(-[a-z0-9-]+)?\.vercel\.app$/i.test(origin) ||
+          /^https:\/\/[a-z0-9-]+-navjivan2\.vercel\.app$/i.test(origin) ||
+          /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)
+        ) {
+          return callback(null, true);
+        }
+        return callback(null, false);
+      },
       credentials: true,
     }),
   );

@@ -139,7 +139,16 @@ societyRouter.get('/:societyId/directory', async (req, res) => {
         },
       },
     },
-    orderBy: { flatNumber: 'asc' },
+    orderBy: [{ floor: 'asc' }, { flatNumber: 'asc' }],
+  });
+
+  flats.sort((a, b) => {
+    const wingCmp = a.wing.name.localeCompare(b.wing.name);
+    if (wingCmp !== 0) return wingCmp;
+    if (a.floor !== b.floor) return a.floor - b.floor;
+    return a.flatNumber.localeCompare(b.flatNumber, undefined, {
+      numeric: true,
+    });
   });
 
   res.json({ flats });

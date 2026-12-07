@@ -9,6 +9,15 @@ import React, {
 } from 'react';
 import { apiFetch } from './api';
 
+export interface SocietySummary {
+  id: string;
+  name: string;
+  address: string;
+  city: string;
+  guardPhone: string | null;
+  emergencyPhone: string | null;
+}
+
 export interface FlatMapping {
   id: string;
   flatId: string;
@@ -23,14 +32,7 @@ export interface FlatMapping {
     floor: number;
     areaSqFt: number;
     wing: { id: string; name: string };
-    society: {
-      id: string;
-      name: string;
-      address: string;
-      city: string;
-      guardPhone: string | null;
-      emergencyPhone: string | null;
-    };
+    society: SocietySummary;
   };
 }
 
@@ -48,6 +50,8 @@ interface AuthContextValue {
   user: AuthUser | null;
   activeFlatId: string | null;
   activeMapping: FlatMapping | null;
+  societyId: string | null;
+  defaultSociety: SocietySummary | null;
   loading: boolean;
   loginWithOtp: (phone: string, otp: string) => Promise<void>;
   requestOtp: (phone: string) => Promise<string | undefined>;
@@ -62,14 +66,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [activeFlatId, setActiveFlatId] = useState<string | null>(null);
+  const [defaultSociety, setDefaultSociety] = useState<SocietySummary | null>(
+    null,
+  );
   const [loading, setLoading] = useState(true);
 
   const loadMe = useCallback(async (authToken: string) => {
     const res = await apiFetch<{
       activeFlatId: string | null;
+      defaultSociety?: SocietySummary | null;
       user: AuthUser;
     }>('/api/auth/me', { token: authToken });
     setUser(res.user);
+    setDefaultSociety(res.defaultSociety ?? null);
     setActiveFlatId(
       res.activeFlatId ?? res.user.flatMappings[0]?.flatId ?? null,
     );
@@ -103,6 +112,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const res = await apiFetch<{
       token: string;
       activeFlatId: string | null;
+      defaultSociety?: SocietySummary | null;
       user: AuthUser;
     }>('/api/auth/verify-otp', {
       method: 'POST',
@@ -111,6 +121,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem(TOKEN_KEY, res.token);
     setToken(res.token);
     setUser(res.user);
+    setDefaultSociety(res.defaultSociety ?? null);
     setActiveFlatId(
       res.activeFlatId ?? res.user.flatMappings[0]?.flatId ?? null,
     );
@@ -135,6 +146,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(TOKEN_KEY);
     setToken(null);
     setUser(null);
+    setDefaultSociety(null);
     setActiveFlatId(null);
   };
 
@@ -143,6 +155,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     user?.flatMappings[0] ??
     null;
 
+  const societyId =
+    activeMapping?.flat.societyId ?? defaultSociety?.id ?? null;
+
   return (
     <AuthContext.Provider
       value={{
@@ -150,6 +165,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         user,
         activeFlatId,
         activeMapping,
+        societyId,
+        defaultSociety,
         loading,
         loginWithOtp,
         requestOtp,

@@ -115,6 +115,37 @@ gateRouter.delete('/passes/:passId', async (req: AuthenticatedRequest, res) => {
   res.json({ pass });
 });
 
+gateRouter.get('/my-pending-rings', async (req: AuthenticatedRequest, res) => {
+  const userId = req.auth!.userId;
+  const mappings = await prisma.residentFlatMapping.findMany({
+    where: { userId, approvalStatus: 'APPROVED' },
+    select: { flatId: true },
+  });
+
+  const flatIds = mappings.map((m) => m.flatId);
+  if (flatIds.length === 0) {
+    res.json({ rings: [] });
+    return;
+  }
+
+  const twelveHoursAgo = new Date(Date.now() - 12 * 60 * 60 * 1000);
+  const rings = await prisma.visitorLog.findMany({
+    where: {
+      flatId: { in: flatIds },
+      status: 'PENDING_APPROVAL',
+      checkInAt: { gte: twelveHoursAgo },
+    },
+    include: {
+      flat: { select: { id: true, flatNumber: true } },
+      guard: { select: { name: true, phone: true } },
+    },
+    orderBy: { checkInAt: 'desc' },
+    take: 10,
+  });
+
+  res.json({ rings });
+});
+
 gateRouter.get('/visitors', async (req: AuthenticatedRequest, res) => {
   const flatId = req.query.flatId ? String(req.query.flatId) : undefined;
   const societyId = req.query.societyId

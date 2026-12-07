@@ -1,6 +1,15 @@
 import React, { createContext, useContext, useState } from 'react';
 import { apiFetch } from './api';
 
+export interface MobileSocietySummary {
+  id: string;
+  name: string;
+  address: string;
+  city: string;
+  guardPhone: string | null;
+  emergencyPhone: string | null;
+}
+
 export interface MobileFlatMapping {
   id: string;
   flatId: string;
@@ -11,14 +20,7 @@ export interface MobileFlatMapping {
     flatNumber: string;
     societyId: string;
     unitType: string;
-    society: {
-      id: string;
-      name: string;
-      address: string;
-      city: string;
-      guardPhone: string | null;
-      emergencyPhone: string | null;
-    };
+    society: MobileSocietySummary;
   };
 }
 
@@ -36,6 +38,7 @@ interface MobileAuthContextValue {
   user: MobileAuthUser | null;
   activeFlatId: string | null;
   activeMapping: MobileFlatMapping | null;
+  societyId: string | null;
   requestOtp: (phone: string) => Promise<string | undefined>;
   loginWithOtp: (phone: string, otp: string) => Promise<void>;
   switchFlat: (flatId: string) => Promise<void>;
@@ -52,6 +55,8 @@ export function MobileAuthProvider({
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<MobileAuthUser | null>(null);
   const [activeFlatId, setActiveFlatId] = useState<string | null>(null);
+  const [defaultSociety, setDefaultSociety] =
+    useState<MobileSocietySummary | null>(null);
 
   const requestOtp = async (phone: string) => {
     const res = await apiFetch<{ devOtp?: string }>('/api/auth/request-otp', {
@@ -65,6 +70,7 @@ export function MobileAuthProvider({
     const res = await apiFetch<{
       token: string;
       activeFlatId: string | null;
+      defaultSociety?: MobileSocietySummary | null;
       user: MobileAuthUser;
     }>('/api/auth/verify-otp', {
       method: 'POST',
@@ -72,6 +78,7 @@ export function MobileAuthProvider({
     });
     setToken(res.token);
     setUser(res.user);
+    setDefaultSociety(res.defaultSociety ?? null);
     setActiveFlatId(
       res.activeFlatId ?? res.user.flatMappings[0]?.flatId ?? null,
     );
@@ -94,6 +101,7 @@ export function MobileAuthProvider({
   const logout = () => {
     setToken(null);
     setUser(null);
+    setDefaultSociety(null);
     setActiveFlatId(null);
   };
 
@@ -102,6 +110,9 @@ export function MobileAuthProvider({
     user?.flatMappings[0] ??
     null;
 
+  const societyId =
+    activeMapping?.flat.societyId ?? defaultSociety?.id ?? null;
+
   return (
     <MobileAuthContext.Provider
       value={{
@@ -109,6 +120,7 @@ export function MobileAuthProvider({
         user,
         activeFlatId,
         activeMapping,
+        societyId,
         requestOtp,
         loginWithOtp,
         switchFlat,

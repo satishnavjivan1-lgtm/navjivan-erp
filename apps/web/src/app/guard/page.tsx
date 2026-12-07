@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  BellRing,
   CheckCircle2,
   KeyRound,
   LogOut,
+  Search,
   ShieldAlert,
   UserCheck,
   UserPlus,
@@ -15,6 +17,11 @@ import { apiFetch } from '@/lib/api';
 interface FlatItem {
   id: string;
   flatNumber: string;
+  wing: { name: string };
+  residents: Array<{
+    residentType: string;
+    user: { id: string; name: string; phone: string };
+  }>;
 }
 
 interface VisitorItem {
@@ -43,15 +50,17 @@ interface SosItem {
 }
 
 export default function GuardConsolePage() {
-  const { token, user, activeMapping } = useAuth();
-  const societyId = activeMapping?.flat.societyId;
+  const { token, user, societyId } = useAuth();
 
   const [pinInput, setPinInput] = useState('');
   const [flats, setFlats] = useState<FlatItem[]>([]);
+  const [selectedWing, setSelectedWing] = useState<string>('ALL');
+  const [flatSearch, setFlatSearch] = useState('');
   const [visitors, setVisitors] = useState<VisitorItem[]>([]);
   const [dailyHelp, setDailyHelp] = useState<DailyHelpItem[]>([]);
   const [alerts, setAlerts] = useState<SosItem[]>([]);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [walkIn, setWalkIn] = useState({
     flatId: '',
     visitorName: '',
@@ -95,7 +104,44 @@ export default function GuardConsolePage() {
 
   useEffect(() => {
     loadGuardData().catch(() => {});
-  }, [loadGuardData]);
+    if (!token || !societyId || !canAccessGuard) return;
+    const timer = setInterval(() => {
+      loadGuardData().catch(() => {});
+    }, 3500);
+    return () => clearInterval(timer);
+  }, [loadGuardData, token, societyId, canAccessGuard]);
+
+  const wingNames = useMemo(() => {
+    const names = Array.from(new Set(flats.map((f) => f.wing?.name).filter(Boolean)));
+    return names.sort((a, b) => a.localeCompare(b));
+  }, [flats]);
+
+  const filteredFlats = useMemo(() => {
+    const q = flatSearch.trim().toLowerCase();
+    return flats.filter((f) => {
+      const wingMatch =
+        selectedWing === 'ALL' || f.wing?.name === selectedWing;
+      const searchMatch =
+        !q ||
+        f.flatNumber.toLowerCase().includes(q) ||
+        f.residents.some((r) => r.user.name.toLowerCase().includes(q));
+      return wingMatch && searchMatch;
+    });
+  }, [flats, selectedWing, flatSearch]);
+
+  useEffect(() => {
+    if (
+      filteredFlats.length > 0 &&
+      !filteredFlats.some((f) => f.id === walkIn.flatId)
+    ) {
+      setWalkIn((prev) => ({ ...prev, flatId: filteredFlats[0].id }));
+    }
+  }, [filteredFlats, walkIn.flatId]);
+
+  const selectedFlat = useMemo(
+    () => flats.find((f) => f.id === walkIn.flatId) ?? null,
+    [flats, walkIn.flatId],
+  );
 
   if (!canAccessGuard) {
     return (
@@ -129,20 +175,36 @@ export default function GuardConsolePage() {
 
   const handleWalkIn = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!token || !societyId) return;
-    await apiFetch('/api/gate/guard/walk-in', {
-      method: 'POST',
-      token,
-      body: JSON.stringify({ societyId, ...walkIn }),
-    });
-    setWalkIn((prev) => ({
-      ...prev,
-      visitorName: '',
-      visitorPhone: '',
-      vehicleNumber: '',
-    }));
-    setStatusMsg('Approval request sent to resident!');
-    await loadGuardData();
+    if (!token || !societyId || !walkIn.flatId) {
+      setErrorMsg('Please select a Block and Flat first');
+      return;
+    }
+    setErrorMsg(null);
+    try {
+      await apiFetch('/api/gate/guard/walk-in', {
+        method: 'POST',
+        token,
+        body: JSON.stringify({ societyId, ...walkIn }),
+      });
+      const flatLabel = selectedFlat?.flatNumber || '';
+      const residentNames = selectedFlat?.residents
+        .map((r) => r.user.name)
+        .join(', ');
+      setWalkIn((prev) => ({
+        ...prev,
+        visitorName: '',
+        visitorPhone: '',
+        vehicleNumber: '',
+      }));
+      setStatusMsg(
+        residentNames
+          ? `Ring sent to ${residentNames} (Flat ${flatLabel})!`
+          : `Ring sent for Flat ${flatLabel}!`,
+      );
+      await loadGuardData();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to ring flat');
+    }
   };
 
   const handleCheckout = async (logId: string) => {
@@ -183,11 +245,18 @@ export default function GuardConsolePage() {
             Verify Passcodes, Log Walk-ins, Daily Help Attendance &amp; SOS
           </p>
         </div>
-        {statusMsg && (
-          <span className="rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">
-            {statusMsg}
-          </span>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {statusMsg && (
+            <span className="rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800">
+              {statusMsg}
+            </span>
+          )}
+          {errorMsg && (
+            <span className="rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700">
+              {errorMsg}
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Active SOS Alerts */}
@@ -255,19 +324,65 @@ export default function GuardConsolePage() {
         >
           <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
             <UserPlus className="h-4 w-4 text-amber-600" /> Walk-in Visitor
-            Entry
+            Entry (Block &rarr; Flat &rarr; Ring)
           </h2>
+
+          {/* Step 1: Block Selector + Quick Flat/Resident Search */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSelectedWing('ALL')}
+                className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                  selectedWing === 'ALL'
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-slate-100 text-slate-700'
+                }`}
+              >
+                All ({flats.length})
+              </button>
+              {wingNames.map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  onClick={() => setSelectedWing(w)}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                    selectedWing === w
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-emerald-50 text-emerald-800'
+                  }`}
+                >
+                  Block {w}
+                </button>
+              ))}
+            </div>
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-2.5 left-3 h-3.5 w-3.5 text-slate-400" />
+              <input
+                type="text"
+                value={flatSearch}
+                onChange={(e) => setFlatSearch(e.target.value)}
+                placeholder="Search flat no or resident (e.g. 101, Kirit, Satish)..."
+                className="w-full rounded-xl border border-slate-200 py-1.5 pr-3 pl-8 text-xs"
+              />
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 gap-2">
             <select
               value={walkIn.flatId}
               onChange={(e) => setWalkIn({ ...walkIn, flatId: e.target.value })}
-              className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
+              className="rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium"
             >
-              {flats.map((f) => (
-                <option key={f.id} value={f.id}>
-                  Flat {f.flatNumber}
-                </option>
-              ))}
+              {filteredFlats.map((f) => {
+                const resNames = f.residents.map((r) => r.user.name).join(', ');
+                return (
+                  <option key={f.id} value={f.id}>
+                    {f.flatNumber}
+                    {resNames ? ` (${resNames})` : ''}
+                  </option>
+                );
+              })}
             </select>
             <select
               value={walkIn.visitorType}
@@ -298,12 +413,34 @@ export default function GuardConsolePage() {
               onChange={(e) =>
                 setWalkIn({ ...walkIn, vehicleNumber: e.target.value })
               }
-              className="rounded-xl border-slate-200 rounded-xl border px-3 py-2 text-sm"
+              className="rounded-xl border border-slate-200 px-3 py-2 text-sm"
             />
           </div>
+
+          {/* Selected Flat Resident Ring Target Preview */}
+          {selectedFlat && (
+            <div
+              className={`flex items-center justify-between rounded-xl px-3 py-2 text-xs ${
+                selectedFlat.residents.length > 0
+                  ? 'bg-emerald-50 text-emerald-900'
+                  : 'bg-amber-50 text-amber-800'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1.5 font-medium">
+                <BellRing className="h-3.5 w-3.5" />
+                {selectedFlat.residents.length > 0
+                  ? `Ring goes to: ${selectedFlat.residents
+                      .map((r) => `${r.user.name} (${r.user.phone})`)
+                      .join(', ')}`
+                  : `Flat ${selectedFlat.flatNumber}: No resident assigned yet`}
+              </span>
+            </div>
+          )}
+
           <button
             type="submit"
-            className="w-full rounded-xl bg-amber-600 py-2.5 text-sm font-semibold text-white hover:bg-amber-700"
+            disabled={!walkIn.flatId}
+            className="w-full rounded-xl bg-amber-600 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
           >
             Ring Resident for Approval
           </button>

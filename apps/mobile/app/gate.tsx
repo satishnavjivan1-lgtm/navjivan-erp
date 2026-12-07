@@ -25,11 +25,18 @@ interface VisitorItem {
   visitorName: string;
   visitorType: string;
   status: string;
+  flat?: { flatNumber: string };
+}
+
+interface DirectoryFlatItem {
+  id: string;
+  flatNumber: string;
+  wing: { name: string };
+  residents: Array<{ user: { name: string } }>;
 }
 
 export default function MobileGateScreen() {
-  const { token, user, activeFlatId, activeMapping } = useMobileAuth();
-  const societyId = activeMapping?.flat.societyId;
+  const { token, user, activeFlatId, societyId } = useMobileAuth();
   const isGuard =
     user?.role === 'SECURITY_GUARD' ||
     user?.role === 'COMMITTEE_ADMIN' ||
@@ -39,29 +46,63 @@ export default function MobileGateScreen() {
   const [pinInput, setPinInput] = useState('');
   const [passes, setPasses] = useState<GatePassItem[]>([]);
   const [visitors, setVisitors] = useState<VisitorItem[]>([]);
+  const [flats, setFlats] = useState<DirectoryFlatItem[]>([]);
+  const [selectedWing, setSelectedWing] = useState('A');
+  const [selectedFlatId, setSelectedFlatId] = useState('');
+  const [walkInName, setWalkInName] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
-    if (!token || !activeFlatId) return;
-    const [p, v] = await Promise.all([
-      apiFetch<{ passes: GatePassItem[] }>(
-        `/api/gate/passes?flatId=${activeFlatId}`,
-        { token },
-      ),
-      apiFetch<{ visitors: VisitorItem[] }>(
-        isGuard && societyId
-          ? `/api/gate/visitors?societyId=${societyId}`
-          : `/api/gate/visitors?flatId=${activeFlatId}`,
-        { token },
-      ),
-    ]);
-    setPasses(p.passes);
-    setVisitors(v.visitors);
-  }, [token, activeFlatId, isGuard, societyId]);
+    if (!token) return;
+    const reqs: Promise<void>[] = [];
+
+    if (activeFlatId) {
+      reqs.push(
+        apiFetch<{ passes: GatePassItem[] }>(
+          `/api/gate/passes?flatId=${activeFlatId}`,
+          { token },
+        ).then((p) => setPasses(p.passes)),
+      );
+    }
+
+    if (isGuard && societyId) {
+      reqs.push(
+        apiFetch<{ visitors: VisitorItem[] }>(
+          `/api/gate/visitors?societyId=${societyId}`,
+          { token },
+        ).then((v) => setVisitors(v.visitors)),
+      );
+      reqs.push(
+        apiFetch<{ flats: DirectoryFlatItem[] }>(
+          `/api/societies/${societyId}/directory`,
+          { token },
+        ).then((d) => {
+          setFlats(d.flats);
+          if (d.flats[0] && !selectedFlatId) {
+            setSelectedFlatId(d.flats[0].id);
+          }
+        }),
+      );
+    } else if (activeFlatId) {
+      reqs.push(
+        apiFetch<{ visitors: VisitorItem[] }>(
+          `/api/gate/visitors?flatId=${activeFlatId}`,
+          { token },
+        ).then((v) => setVisitors(v.visitors)),
+      );
+    }
+
+    await Promise.all(reqs);
+  }, [token, activeFlatId, isGuard, societyId, selectedFlatId]);
 
   useEffect(() => {
     loadData().catch(() => {});
-  }, [loadData]);
+    if (!token) return;
+    const timer = setInterval(() => {
+      loadData().catch(() => {});
+    }, 4500);
+    return () => clearInterval(timer);
+  }, [loadData, token]);
 
   const handlePreApprove = async () => {
     if (!token || !activeFlatId || !visitorName.trim()) return;
@@ -95,6 +136,25 @@ export default function MobileGateScreen() {
     await loadData();
   };
 
+  const handleWalkInRing = async () => {
+    if (!token || !societyId || !selectedFlatId || !walkInName.trim()) return;
+    await apiFetch('/api/gate/guard/walk-in', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({
+        societyId,
+        flatId: selectedFlatId,
+        visitorName: walkInName.trim(),
+        visitorType: 'DELIVERY',
+      }),
+    });
+    setWalkInName('');
+    setNotice('Ring sent to resident!');
+    await loadData();
+  };
+
+  const wingFlats = flats.filter((f) => f.wing?.name === selectedWing);
+
   const handleDecision = async (
     id: string,
     decision: 'APPROVED' | 'DENIED',
@@ -121,33 +181,102 @@ export default function MobileGateScreen() {
         {notice ? <Text style={styles.notice}>{notice}</Text> : null}
 
         {isGuard && (
+          <>
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Guard: Verify 6-Digit PIN</Text>
+              <TextInput
+                value={pinInput}
+                onChangeText={setPinInput}
+                placeholder="Enter 6-digit PIN"
+                keyboardType="number-pad"
+                style={styles.input}
+              />
+              <Pressable style={styles.amberBtn} onPress={handleVerifyPin}>
+                <Text style={styles.btnText}>Verify Pass</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>
+                Walk-in: Select Block &amp; Ring Resident
+              </Text>
+              <View style={styles.blockRow}>
+                {['A', 'B', 'C', 'D'].map((w) => (
+                  <Pressable
+                    key={w}
+                    onPress={() => {
+                      setSelectedWing(w);
+                      const first = flats.find((f) => f.wing?.name === w);
+                      if (first) setSelectedFlatId(first.id);
+                    }}
+                    style={[
+                      styles.blockChip,
+                      selectedWing === w && styles.blockChipActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.blockText,
+                        selectedWing === w && styles.blockTextActive,
+                      ]}
+                    >
+                      Block {w}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.flatStrip}
+              >
+                {wingFlats.slice(0, 25).map((f) => (
+                  <Pressable
+                    key={f.id}
+                    onPress={() => setSelectedFlatId(f.id)}
+                    style={[
+                      styles.flatChip,
+                      selectedFlatId === f.id && styles.flatChipActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.flatChipText,
+                        selectedFlatId === f.id && styles.flatChipTextActive,
+                      ]}
+                    >
+                      {f.flatNumber}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+              <TextInput
+                value={walkInName}
+                onChangeText={setWalkInName}
+                placeholder="Visitor / Delivery Name"
+                style={styles.input}
+              />
+              <Pressable style={styles.amberBtn} onPress={handleWalkInRing}>
+                <Text style={styles.btnText}>Ring Resident</Text>
+              </Pressable>
+            </View>
+          </>
+        )}
+
+        {activeFlatId && (
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Guard: Verify 6-Digit PIN</Text>
+            <Text style={styles.cardTitle}>Pre-Approve Visitor</Text>
             <TextInput
-              value={pinInput}
-              onChangeText={setPinInput}
-              placeholder="Enter 6-digit PIN"
-              keyboardType="number-pad"
+              value={visitorName}
+              onChangeText={setVisitorName}
+              placeholder="Guest / Delivery Name"
               style={styles.input}
             />
-            <Pressable style={styles.amberBtn} onPress={handleVerifyPin}>
-              <Text style={styles.btnText}>Verify Pass</Text>
+            <Pressable style={styles.primaryBtn} onPress={handlePreApprove}>
+              <Text style={styles.btnText}>Generate PIN Pass</Text>
             </Pressable>
           </View>
         )}
-
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Pre-Approve Visitor</Text>
-          <TextInput
-            value={visitorName}
-            onChangeText={setVisitorName}
-            placeholder="Guest / Delivery Name"
-            style={styles.input}
-          />
-          <Pressable style={styles.primaryBtn} onPress={handlePreApprove}>
-            <Text style={styles.btnText}>Generate PIN Pass</Text>
-          </Pressable>
-        </View>
 
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Active Gate Passes</Text>
@@ -169,7 +298,10 @@ export default function MobileGateScreen() {
           {visitors.slice(0, 8).map((v) => (
             <View key={v.id} style={styles.row}>
               <View>
-                <Text style={styles.rowTitle}>{v.visitorName}</Text>
+                <Text style={styles.rowTitle}>
+                  {v.visitorName}
+                  {v.flat?.flatNumber ? ` (${v.flat.flatNumber})` : ''}
+                </Text>
                 <Text style={styles.rowSub}>
                   {v.visitorType} • {v.status}
                 </Text>
@@ -268,4 +400,28 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 8,
   },
+  blockRow: { flexDirection: 'row', gap: 8, marginBottom: 10 },
+  blockChip: {
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  blockChipActive: { backgroundColor: '#059669', borderColor: '#059669' },
+  blockText: { fontSize: 12, fontWeight: '600', color: '#334155' },
+  blockTextActive: { color: '#ffffff' },
+  flatStrip: { marginBottom: 10 },
+  flatChip: {
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    backgroundColor: '#f8fafc',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginRight: 6,
+  },
+  flatChipActive: { backgroundColor: '#d97706', borderColor: '#d97706' },
+  flatChipText: { fontSize: 12, fontWeight: '600', color: '#334155' },
+  flatChipTextActive: { color: '#ffffff' },
 });

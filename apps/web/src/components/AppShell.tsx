@@ -1,12 +1,14 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import {
   Bell,
+  BellRing,
   Building2,
   Calendar,
+  CheckCircle2,
   CreditCard,
   FolderLock,
   Headphones,
@@ -24,9 +26,48 @@ import {
   Users,
   Wrench,
   X,
+  XCircle,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth-context';
+import { apiFetch } from '@/lib/api';
 import { LoginGate } from './LoginGate';
+
+interface PendingRingItem {
+  id: string;
+  visitorName: string;
+  visitorType: string;
+  vehicleNumber: string | null;
+  checkInAt: string;
+  flat: { id: string; flatNumber: string };
+  guard: { name: string } | null;
+}
+
+function playDoorbellChime() {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    [659.25, 523.25].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.18);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.18);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.18 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.18 + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.18);
+      osc.stop(now + idx * 0.18 + 0.36);
+    });
+  } catch {
+    // Ignore audio autoplay block
+  }
+}
 
 const NAV_ITEMS = [
   { href: '/', label: 'Home', icon: Home },
@@ -53,8 +94,64 @@ const MOBILE_PRIMARY_TABS = [
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { user, loading, activeFlatId, switchFlat, logout } = useAuth();
+  const router = useRouter();
+  const { token, user, loading, activeFlatId, switchFlat, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [pendingRings, setPendingRings] = useState<PendingRingItem[]>([]);
+  const [ringModalOpen, setRingModalOpen] = useState(false);
+  const seenRingIdsRef = useRef<Set<string>>(new Set());
+
+  const fetchPendingRings = useCallback(async () => {
+    if (!token || !user || user.flatMappings.length === 0) return;
+    try {
+      const res = await apiFetch<{ rings: PendingRingItem[] }>(
+        '/api/gate/my-pending-rings',
+        { token },
+      );
+      setPendingRings(res.rings);
+      let hasNew = false;
+      for (const r of res.rings) {
+        if (!seenRingIdsRef.current.has(r.id)) {
+          seenRingIdsRef.current.add(r.id);
+          hasNew = true;
+        }
+      }
+      if (hasNew && res.rings.length > 0) {
+        setRingModalOpen(true);
+        playDoorbellChime();
+      }
+    } catch {
+      // Ignore transient poll errors
+    }
+  }, [token, user]);
+
+  useEffect(() => {
+    if (!token || !user || user.flatMappings.length === 0) {
+      setPendingRings([]);
+      setRingModalOpen(false);
+      return;
+    }
+    fetchPendingRings();
+    const timer = setInterval(fetchPendingRings, 4000);
+    return () => clearInterval(timer);
+  }, [token, user, fetchPendingRings]);
+
+  const handleRingDecision = async (
+    logId: string,
+    decision: 'APPROVED' | 'DENIED' | 'LEAVE_AT_GATE',
+  ) => {
+    if (!token) return;
+    await apiFetch(`/api/gate/visitors/${logId}/decision`, {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify({ decision }),
+    });
+    const remaining = pendingRings.filter((r) => r.id !== logId);
+    setPendingRings(remaining);
+    if (remaining.length === 0) {
+      setRingModalOpen(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -216,11 +313,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Link>
             <button
               type="button"
+              onClick={() => {
+                if (pendingRings.length > 0) {
+                  setRingModalOpen(true);
+                } else {
+                  router.push('/gate');
+                }
+              }}
               className="relative rounded-full p-2 text-slate-500 hover:bg-slate-100"
-              title="Notifications"
+              title="Visitor Ring Alerts"
             >
-              <Bell className="h-5 w-5" />
-              <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-rose-500" />
+              {pendingRings.length > 0 ? (
+                <BellRing className="h-5 w-5 animate-bounce text-amber-600" />
+              ) : (
+                <Bell className="h-5 w-5" />
+              )}
+              {pendingRings.length > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white">
+                  {pendingRings.length}
+                </span>
+              )}
             </button>
             <button
               type="button"
@@ -240,6 +352,94 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {children}
         </main>
       </div>
+
+      {/* Live Visitor Ring Modal for Resident across ALL screens */}
+      {ringModalOpen && pendingRings.length > 0 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md space-y-4 rounded-3xl border-2 border-amber-400 bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+                  <BellRing className="h-5 w-5 animate-bounce" />
+                </div>
+                <div>
+                  <div className="text-base font-bold text-slate-900">
+                    Visitor at Main Gate
+                  </div>
+                  <div className="text-xs font-medium text-amber-700">
+                    Waiting for your approval
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRingModalOpen(false)}
+                className="rounded-full bg-slate-100 p-1.5 text-slate-500 hover:bg-slate-200"
+                title="Minimize to Bell"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {pendingRings.map((ring) => (
+                <div
+                  key={ring.id}
+                  className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50/60 p-4"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-base font-bold text-slate-900">
+                        {ring.visitorName}
+                      </span>
+                      <span className="rounded-full bg-amber-200 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                        {ring.visitorType}
+                      </span>
+                    </div>
+                    <div className="mt-1 text-xs font-semibold text-slate-700">
+                      For Flat {ring.flat.flatNumber}
+                      {ring.vehicleNumber
+                        ? ` • Vehicle ${ring.vehicleNumber}`
+                        : ''}
+                    </div>
+                    {ring.guard?.name && (
+                      <div className="text-[11px] text-slate-500">
+                        Ring from {ring.guard.name}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleRingDecision(ring.id, 'APPROVED')}
+                      className="inline-flex items-center justify-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleRingDecision(ring.id, 'LEAVE_AT_GATE')
+                      }
+                      className="rounded-xl border border-slate-300 bg-white px-2 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Leave Gate
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRingDecision(ring.id, 'DENIED')}
+                      className="inline-flex items-center justify-center gap-1 rounded-xl bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-700"
+                    >
+                      <XCircle className="h-3.5 w-3.5" /> Deny
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Mobile Drawer Sheet for All Modules + Admin + Guard */}
       {mobileMenuOpen && (

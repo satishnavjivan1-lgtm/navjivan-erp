@@ -20,6 +20,7 @@ async function loginAs(phone: string) {
   return (await res.json()) as {
     token: string;
     activeFlatId: string;
+    defaultSociety?: { id: string; name: string } | null;
     user: {
       flatMappings: Array<{
         flatId: string;
@@ -50,6 +51,19 @@ test('Gate pre-approve pass, guard PIN verify, walk-in approval & checkout', asy
   const resident = await loginAs('9825000202');
   const guard = await loginAs('9825000999');
   const societyId = resident.user.flatMappings[0].flat.societyId;
+  assert.equal(guard.defaultSociety?.id, societyId);
+
+  const corsRes = await fetch(`${baseUrl}/api/auth/request-otp`, {
+    method: 'OPTIONS',
+    headers: {
+      Origin: 'https://web-navjivan2.vercel.app',
+      'Access-Control-Request-Method': 'POST',
+    },
+  });
+  assert.equal(
+    corsRes.headers.get('access-control-allow-origin'),
+    'https://web-navjivan2.vercel.app',
+  );
 
   const createPassRes = await fetch(`${baseUrl}/api/gate/passes`, {
     method: 'POST',
@@ -104,6 +118,15 @@ test('Gate pre-approve pass, guard PIN verify, walk-in approval & checkout', asy
     visitorLog: { id: string; status: string };
   };
   assert.equal(walkInBody.visitorLog.status, 'PENDING_APPROVAL');
+
+  const ringsRes = await fetch(`${baseUrl}/api/gate/my-pending-rings`, {
+    headers: { Authorization: `Bearer ${resident.token}` },
+  });
+  assert.equal(ringsRes.status, 200);
+  const ringsBody = (await ringsRes.json()) as {
+    rings: Array<{ id: string; flat: { flatNumber: string } }>;
+  };
+  assert.ok(ringsBody.rings.some((r) => r.id === walkInBody.visitorLog.id));
 
   const approveRes = await fetch(
     `${baseUrl}/api/gate/visitors/${walkInBody.visitorLog.id}/decision`,

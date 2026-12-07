@@ -102,6 +102,9 @@ authRouter.post(
 
     const profile = await loadUserProfile(user.id);
     const activeFlatId = profile?.flatMappings[0]?.flatId;
+    const defaultSociety =
+      profile?.flatMappings[0]?.flat.society ??
+      (await prisma.society.findFirst({ orderBy: { createdAt: 'asc' } }));
 
     const token = signAuthToken({
       userId: user.id,
@@ -112,6 +115,7 @@ authRouter.post(
     res.json({
       token,
       activeFlatId: activeFlatId ?? null,
+      defaultSociety: defaultSociety ?? null,
       user: profile,
     });
   },
@@ -124,9 +128,14 @@ authRouter.get('/me', authenticate, async (req: AuthenticatedRequest, res) => {
     return;
   }
 
+  const defaultSociety =
+    profile.flatMappings[0]?.flat.society ??
+    (await prisma.society.findFirst({ orderBy: { createdAt: 'asc' } }));
+
   res.json({
     activeFlatId:
       req.auth!.activeFlatId ?? profile.flatMappings[0]?.flatId ?? null,
+    defaultSociety: defaultSociety ?? null,
     user: profile,
   });
 });

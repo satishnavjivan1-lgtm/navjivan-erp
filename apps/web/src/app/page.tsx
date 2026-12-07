@@ -42,11 +42,9 @@ const QUICK_TABS: Array<{ id: QuickTab; label: string }> = [
 ];
 
 export default function HomeDashboardPage() {
-  const { token, activeMapping, activeFlatId } = useAuth();
+  const { token, user, activeMapping, activeFlatId, societyId } = useAuth();
   const [activeTab, setActiveTab] = useState<QuickTab>('VISITORS');
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
-
-  const societyId = activeMapping?.flat.societyId;
 
   useEffect(() => {
     if (!token || !societyId) return;
@@ -74,17 +72,32 @@ export default function HomeDashboardPage() {
               Welcome to Navjivan ERP
             </h1>
             <p className="mt-1 text-sm text-emerald-50">
-              Flat {activeMapping?.flat.flatNumber || '—'} •{' '}
-              {activeMapping?.flat.unitType || 'Apartment'} •{' '}
-              {activeMapping?.flat.society.city || 'Ahmedabad'}
+              {activeMapping
+                ? `Flat ${activeMapping.flat.flatNumber} • ${activeMapping.flat.unitType}`
+                : user?.role === 'SECURITY_GUARD'
+                  ? 'Main Gate Security Console'
+                  : 'Society Resident Portal'}{' '}
+              • {overview?.society.city || activeMapping?.flat.society.city || 'Ahmedabad'}
             </p>
           </div>
-          <Link
-            href="/society"
-            className="inline-flex items-center gap-2 self-start rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-emerald-800 shadow-sm transition hover:bg-emerald-50"
-          >
-            My Society <ChevronRight className="h-4 w-4" />
-          </Link>
+          <div className="flex flex-wrap gap-2 self-start">
+            {(user?.role === 'SECURITY_GUARD' ||
+              user?.role === 'COMMITTEE_ADMIN' ||
+              user?.role === 'SUPER_ADMIN') && (
+              <Link
+                href="/guard"
+                className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-sm font-bold text-slate-900 shadow-sm transition hover:bg-amber-300"
+              >
+                <ShieldAlert className="h-4 w-4" /> Guard Console
+              </Link>
+            )}
+            <Link
+              href="/society"
+              className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-emerald-800 shadow-sm transition hover:bg-emerald-50"
+            >
+              My Society <ChevronRight className="h-4 w-4" />
+            </Link>
+          </div>
         </div>
       </div>
 

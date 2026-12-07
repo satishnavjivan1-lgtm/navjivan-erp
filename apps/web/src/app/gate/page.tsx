@@ -68,7 +68,12 @@ export default function GatePage() {
 
   useEffect(() => {
     loadGateData().catch(() => {});
-  }, [loadGateData]);
+    if (!token || !activeFlatId) return;
+    const timer = setInterval(() => {
+      loadGateData().catch(() => {});
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [loadGateData, token, activeFlatId]);
 
   const handleCreatePass = async (e: React.FormEvent) => {
     e.preventDefault();
