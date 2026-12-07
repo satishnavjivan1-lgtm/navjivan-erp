@@ -60,8 +60,14 @@ jobs:
           EXPO_PUBLIC_API_URL: https://api-tan-two-30.vercel.app
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleRelease --no-daemon \
+            -PreactNativeArchitectures=arm64-v8a \
+            -Pandroid.enableProguardInReleaseBuilds=true \
+            -Pandroid.enableShrinkResourcesInReleaseBuilds=true \
+            -Pexpo.useLegacyPackaging=true \
+            -Pandroid.enableBundleCompression=true
           cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/navjivan-erp-test.apk
+          ls -lh app/build/outputs/apk/release/navjivan-erp-test.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
