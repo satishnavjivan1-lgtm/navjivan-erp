@@ -11,7 +11,8 @@
       "bundleIdentifier": "com.navjivan.erp"
     },
     "android": {
-      "package": "com.navjivan.erp"
+      "package": "com.navjivan.erp",
+      "permissions": ["VIBRATE"]
     },
     "plugins": ["expo-router"]
   }

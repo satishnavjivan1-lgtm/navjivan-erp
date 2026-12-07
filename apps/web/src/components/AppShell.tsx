@@ -42,27 +42,30 @@ interface PendingRingItem {
   guard: { name: string } | null;
 }
 
-function playDoorbellChime() {
+function playDoorbellChime(sharedCtx?: AudioContext | null) {
   try {
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext })
         .webkitAudioContext;
     if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    const ctx = sharedCtx ?? new AudioCtx();
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+    }
     const now = ctx.currentTime;
-    [659.25, 523.25].forEach((freq, idx) => {
+    [783.99, 659.25].forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.18);
-      gain.gain.setValueAtTime(0.001, now + idx * 0.18);
-      gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.18 + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.18 + 0.35);
+      osc.frequency.setValueAtTime(freq, now + idx * 0.22);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.22);
+      gain.gain.exponentialRampToValueAtTime(0.24, now + idx * 0.22 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.22 + 0.45);
       osc.connect(gain);
       gain.connect(ctx.destination);
-      osc.start(now + idx * 0.18);
-      osc.stop(now + idx * 0.18 + 0.36);
+      osc.start(now + idx * 0.22);
+      osc.stop(now + idx * 0.22 + 0.46);
     });
   } catch {
     // Ignore audio autoplay block
@@ -99,7 +102,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [pendingRings, setPendingRings] = useState<PendingRingItem[]>([]);
   const [ringModalOpen, setRingModalOpen] = useState(false);
+  const [ringMuted, setRingMuted] = useState(false);
   const seenRingIdsRef = useRef<Set<string>>(new Set());
+  const audioCtxRef = useRef<AudioContext | null>(null);
+
+  useEffect(() => {
+    const unlockAudio = () => {
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext })
+            .webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!audioCtxRef.current) {
+          audioCtxRef.current = new AudioCtx();
+        }
+        if (audioCtxRef.current.state === 'suspended') {
+          void audioCtxRef.current.resume();
+        }
+      } catch {
+        // Ignore
+      }
+    };
+    window.addEventListener('pointerdown', unlockAudio, { passive: true });
+    return () => window.removeEventListener('pointerdown', unlockAudio);
+  }, []);
 
   const fetchPendingRings = useCallback(async () => {
     if (!token || !user || user.flatMappings.length === 0) return;
@@ -109,6 +136,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         { token },
       );
       setPendingRings(res.rings);
+      if (res.rings.length === 0) {
+        setRingModalOpen(false);
+        setRingMuted(false);
+        return;
+      }
       let hasNew = false;
       for (const r of res.rings) {
         if (!seenRingIdsRef.current.has(r.id)) {
@@ -116,14 +148,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           hasNew = true;
         }
       }
-      if (hasNew && res.rings.length > 0) {
+      if (hasNew) {
+        setRingMuted(false);
         setRingModalOpen(true);
-        playDoorbellChime();
+        playDoorbellChime(audioCtxRef.current);
       }
     } catch {
       // Ignore transient poll errors
     }
   }, [token, user]);
+
+  useEffect(() => {
+    if (!ringModalOpen || ringMuted || pendingRings.length === 0) return;
+    const chimeLoop = setInterval(() => {
+      playDoorbellChime(audioCtxRef.current);
+    }, 2400);
+    return () => clearInterval(chimeLoop);
+  }, [ringModalOpen, ringMuted, pendingRings.length]);
 
   useEffect(() => {
     if (!token || !user || user.flatMappings.length === 0) {
@@ -371,14 +412,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </div>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setRingModalOpen(false)}
-                className="rounded-full bg-slate-100 p-1.5 text-slate-500 hover:bg-slate-200"
-                title="Minimize to Bell"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setRingMuted((m) => !m)}
+                  className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-200"
+                >
+                  {ringMuted ? 'Unmute' : 'Mute'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRingMuted(true);
+                    setRingModalOpen(false);
+                  }}
+                  className="rounded-full bg-slate-100 p-1.5 text-slate-500 hover:bg-slate-200"
+                  title="Minimize to Bell"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             <div className="space-y-3">
