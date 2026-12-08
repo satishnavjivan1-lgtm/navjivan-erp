@@ -12,8 +12,21 @@
     },
     "android": {
       "package": "com.navjivan.erp",
-      "permissions": ["VIBRATE"]
+      "permissions": [
+        "VIBRATE",
+        "POST_NOTIFICATIONS",
+        "WAKE_LOCK",
+        "RECEIVE_BOOT_COMPLETED"
+      ]
     },
-    "plugins": ["expo-router"]
+    "plugins": [
+      "expo-router",
+      [
+        "expo-notifications",
+        {
+          "sounds": ["./assets/doorbell.wav"]
+        }
+      ]
+    ]
   }
 }

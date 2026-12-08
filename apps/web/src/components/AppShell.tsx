@@ -103,6 +103,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [pendingRings, setPendingRings] = useState<PendingRingItem[]>([]);
   const [ringModalOpen, setRingModalOpen] = useState(false);
   const [ringMuted, setRingMuted] = useState(false);
+  const [busyRingId, setBusyRingId] = useState<string | null>(null);
   const seenRingIdsRef = useRef<Set<string>>(new Set());
   const audioCtxRef = useRef<AudioContext | null>(null);
 
@@ -181,16 +182,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     logId: string,
     decision: 'APPROVED' | 'DENIED' | 'LEAVE_AT_GATE',
   ) => {
-    if (!token) return;
-    await apiFetch(`/api/gate/visitors/${logId}/decision`, {
-      method: 'PATCH',
-      token,
-      body: JSON.stringify({ decision }),
-    });
-    const remaining = pendingRings.filter((r) => r.id !== logId);
-    setPendingRings(remaining);
-    if (remaining.length === 0) {
-      setRingModalOpen(false);
+    if (!token || busyRingId) return;
+    setBusyRingId(logId);
+    try {
+      await apiFetch(`/api/gate/visitors/${logId}/decision`, {
+        method: 'PATCH',
+        token,
+        body: JSON.stringify({ decision }),
+      });
+      const remaining = pendingRings.filter((r) => r.id !== logId);
+      setPendingRings(remaining);
+      if (remaining.length === 0) {
+        setRingModalOpen(false);
+      }
+    } finally {
+      setBusyRingId(null);
     }
   };
 
@@ -465,24 +471,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <div className="grid grid-cols-3 gap-2">
                     <button
                       type="button"
+                      disabled={busyRingId === ring.id}
                       onClick={() => handleRingDecision(ring.id, 'APPROVED')}
-                      className="inline-flex items-center justify-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                      className="inline-flex items-center justify-center gap-1 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" /> Approve
                     </button>
                     <button
                       type="button"
+                      disabled={busyRingId === ring.id}
                       onClick={() =>
                         handleRingDecision(ring.id, 'LEAVE_AT_GATE')
                       }
-                      className="rounded-xl border border-slate-300 bg-white px-2 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      className="rounded-xl border border-slate-300 bg-white px-2 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                     >
                       Leave Gate
                     </button>
                     <button
                       type="button"
+                      disabled={busyRingId === ring.id}
                       onClick={() => handleRingDecision(ring.id, 'DENIED')}
-                      className="inline-flex items-center justify-center gap-1 rounded-xl bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-700"
+                      className="inline-flex items-center justify-center gap-1 rounded-xl bg-rose-600 px-3 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"
                     >
                       <XCircle className="h-3.5 w-3.5" /> Deny
                     </button>

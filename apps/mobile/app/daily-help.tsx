@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { useMobileAuth } from '../src/lib/auth-context';
 import { apiFetch } from '../src/lib/api';
@@ -21,8 +21,7 @@ interface DailyHelpItem {
 }
 
 export default function MobileDailyHelpScreen() {
-  const { token, activeMapping } = useMobileAuth();
-  const societyId = activeMapping?.flat.societyId;
+  const { token, societyId } = useMobileAuth();
   const [items, setItems] = useState<DailyHelpItem[]>([]);
 
   useEffect(() => {
@@ -35,11 +34,26 @@ export default function MobileDailyHelpScreen() {
       .catch(() => {});
   }, [token, societyId]);
 
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/(tabs)');
+    }
+  };
+
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom', 'left', 'right']}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.topBar}>
-          <Pressable onPress={() => router.back()}>
+          <Pressable
+            hitSlop={10}
+            onPress={handleBack}
+            style={({ pressed }) => [
+              styles.backBtn,
+              pressed && { opacity: 0.7 },
+            ]}
+          >
             <Text style={styles.backText}>‹ Back</Text>
           </Pressable>
           <Text style={styles.title}>Find Daily Help</Text>
@@ -73,7 +87,13 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f8fafc' },
   content: { padding: 16, gap: 12 },
   topBar: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  backText: { fontSize: 16, fontWeight: '700', color: '#059669' },
+  backBtn: {
+    backgroundColor: '#ecfdf5',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  backText: { fontSize: 15, fontWeight: '700', color: '#059669' },
   title: { fontSize: 20, fontWeight: '700', color: '#0f172a' },
   card: {
     backgroundColor: '#ffffff',

@@ -227,6 +227,25 @@ gateRouter.post(
   validateBody(WalkInVisitorSchema),
   async (req: AuthenticatedRequest, res) => {
     const body = req.body as z.infer<typeof WalkInVisitorSchema>;
+    const fifteenSecAgo = new Date(Date.now() - 15 * 1000);
+    const existingRecent = await prisma.visitorLog.findFirst({
+      where: {
+        societyId: body.societyId,
+        flatId: body.flatId,
+        visitorName: body.visitorName,
+        visitorType: body.visitorType,
+        status: 'PENDING_APPROVAL',
+        checkInAt: { gte: fifteenSecAgo },
+      },
+      include: { flat: { select: { flatNumber: true } } },
+      orderBy: { checkInAt: 'desc' },
+    });
+
+    if (existingRecent) {
+      res.status(200).json({ visitorLog: existingRecent, deduplicated: true });
+      return;
+    }
+
     const log = await prisma.visitorLog.create({
       data: {
         societyId: body.societyId,

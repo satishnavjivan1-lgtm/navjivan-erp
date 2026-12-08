@@ -1,7 +1,11 @@
 import { Tabs } from 'expo-router';
 import { Text } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function TabsLayout() {
+  const insets = useSafeAreaInsets();
+  const bottomPad = Math.max(insets.bottom, 8);
+
   return (
     <Tabs
       screenOptions={{
@@ -9,8 +13,8 @@ export default function TabsLayout() {
         tabBarActiveTintColor: '#059669',
         tabBarInactiveTintColor: '#64748b',
         tabBarStyle: {
-          height: 62,
-          paddingBottom: 8,
+          height: 54 + bottomPad,
+          paddingBottom: bottomPad,
           paddingTop: 6,
           backgroundColor: '#ffffff',
           borderTopColor: '#e2e8f0',

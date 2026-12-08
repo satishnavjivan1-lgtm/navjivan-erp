@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Alert,
   Linking,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMobileAuth } from '../../src/lib/auth-context';
 import { apiFetch } from '../../src/lib/api';
 
@@ -30,33 +31,68 @@ interface CommitteeMember {
 const CATEGORIES = ['ALL', 'EMERGENCY', 'SECURITY', 'HOUSEKEEPING'];
 
 export default function MobileSocietyScreen() {
-  const { token, activeMapping } = useMobileAuth();
+  const { token, activeFlatId, activeMapping, societyId, defaultSociety } =
+    useMobileAuth();
   const [category, setCategory] = useState('ALL');
   const [contacts, setContacts] = useState<ContactItem[]>([]);
   const [committee, setCommittee] = useState<CommitteeMember[]>([]);
+  const [sosBusy, setSosBusy] = useState(false);
 
-  const society = activeMapping?.flat.society;
+  const society = activeMapping?.flat.society ?? defaultSociety;
 
   useEffect(() => {
-    if (!token || !society?.id) return;
+    if (!token || !societyId) return;
     apiFetch<{ contacts: ContactItem[] }>(
-      `/api/societies/${society.id}/contacts?category=${category}`,
+      `/api/societies/${societyId}/contacts?category=${category}`,
       { token },
     )
       .then((res) => setContacts(res.contacts))
       .catch(() => {});
 
     apiFetch<{ committee: CommitteeMember[] }>(
-      `/api/societies/${society.id}/committee`,
+      `/api/societies/${societyId}/committee`,
       { token },
     )
       .then((res) => setCommittee(res.committee))
       .catch(() => {});
-  }, [token, society?.id, category]);
+  }, [token, societyId, category]);
+
+  const safeCall = async (phone: string) => {
+    try {
+      await Linking.openURL(`tel:${phone}`);
+    } catch {
+      Alert.alert('Call', `Phone: ${phone}`);
+    }
+  };
+
+  const handleSos = async () => {
+    if (!token || !societyId || sosBusy) return;
+    setSosBusy(true);
+    try {
+      await apiFetch('/api/gate/sos', {
+        method: 'POST',
+        token,
+        body: JSON.stringify({
+          societyId,
+          flatId: activeFlatId || undefined,
+          alertType: 'SECURITY',
+          message: `SOS Alert from ${activeMapping?.flat.flatNumber || 'Mobile App'}`,
+        }),
+      });
+      Alert.alert('SOS Sent', 'Emergency alert sent to Main Gate Guard!');
+    } catch (err) {
+      Alert.alert(
+        'SOS Failed',
+        err instanceof Error ? err.message : 'Could not send SOS',
+      );
+    } finally {
+      setSosBusy(false);
+    }
+  };
 
   if (!token) {
     return (
-      <SafeAreaView style={styles.emptyWrap}>
+      <SafeAreaView style={styles.emptyWrap} edges={['top']}>
         <Text style={styles.emptyText}>
           Please login from the Home tab first.
         </Text>
@@ -65,7 +101,7 @@ export default function MobileSocietyScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.hero}>
           <Text style={styles.heroTitle}>
@@ -74,18 +110,25 @@ export default function MobileSocietyScreen() {
           <Text style={styles.heroSub}>{society?.address}</Text>
           <View style={styles.heroBtns}>
             <Pressable
-              style={[styles.heroBtn, { backgroundColor: '#e11d48' }]}
-              onPress={() =>
-                Linking.openURL(`tel:${society?.emergencyPhone || '112'}`)
-              }
+              disabled={sosBusy}
+              style={({ pressed }) => [
+                styles.heroBtn,
+                { backgroundColor: '#e11d48' },
+                (sosBusy || pressed) && { opacity: 0.7 },
+              ]}
+              onPress={handleSos}
             >
-              <Text style={styles.heroBtnText}>SOS Alert</Text>
+              <Text style={styles.heroBtnText}>
+                {sosBusy ? 'Sending...' : 'SOS Alert'}
+              </Text>
             </Pressable>
             <Pressable
-              style={[styles.heroBtn, { backgroundColor: '#059669' }]}
-              onPress={() =>
-                Linking.openURL(`tel:${society?.guardPhone || '9825000999'}`)
-              }
+              style={({ pressed }) => [
+                styles.heroBtn,
+                { backgroundColor: '#059669' },
+                pressed && { opacity: 0.7 },
+              ]}
+              onPress={() => safeCall(society?.guardPhone || '9825000999')}
             >
               <Text style={styles.heroBtnText}>Call Guard</Text>
             </Pressable>
@@ -121,7 +164,7 @@ export default function MobileSocietyScreen() {
                 </Text>
               </View>
               <Pressable
-                onPress={() => Linking.openURL(`tel:${c.phone}`)}
+                onPress={() => safeCall(c.phone)}
                 style={styles.callBtn}
               >
                 <Text style={styles.callBtnText}>Call</Text>
@@ -141,7 +184,7 @@ export default function MobileSocietyScreen() {
                 </Text>
               </View>
               <Pressable
-                onPress={() => Linking.openURL(`tel:${m.phone}`)}
+                onPress={() => safeCall(m.phone)}
                 style={styles.callBtn}
               >
                 <Text style={styles.callBtnText}>Call</Text>

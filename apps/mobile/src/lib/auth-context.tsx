@@ -1,5 +1,12 @@
-import React, { createContext, useContext, useState } from 'react';
-import { apiFetch } from './api';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+} from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ApiError, apiFetch } from './api';
 
 export interface MobileSocietySummary {
   id: string;
@@ -39,11 +46,18 @@ interface MobileAuthContextValue {
   activeFlatId: string | null;
   activeMapping: MobileFlatMapping | null;
   societyId: string | null;
+  defaultSociety: MobileSocietySummary | null;
+  loading: boolean;
   requestOtp: (phone: string) => Promise<string | undefined>;
   loginWithOtp: (phone: string, otp: string) => Promise<void>;
   switchFlat: (flatId: string) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
+
+const TOKEN_KEY = 'navjivan_mobile_token';
+const SESSION_KEY = 'navjivan_mobile_session';
+
+export { TOKEN_KEY as MOBILE_TOKEN_KEY };
 
 const MobileAuthContext = createContext<MobileAuthContextValue | null>(null);
 
@@ -57,6 +71,99 @@ export function MobileAuthProvider({
   const [activeFlatId, setActiveFlatId] = useState<string | null>(null);
   const [defaultSociety, setDefaultSociety] =
     useState<MobileSocietySummary | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const persistSession = useCallback(
+    async (
+      nextToken: string,
+      nextUser: MobileAuthUser,
+      nextFlatId: string | null,
+      nextSociety: MobileSocietySummary | null,
+    ) => {
+      await AsyncStorage.multiSet([
+        [TOKEN_KEY, nextToken],
+        [
+          SESSION_KEY,
+          JSON.stringify({
+            user: nextUser,
+            activeFlatId: nextFlatId,
+            defaultSociety: nextSociety,
+          }),
+        ],
+      ]);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        const [[, savedToken], [, savedSession]] = await AsyncStorage.multiGet([
+          TOKEN_KEY,
+          SESSION_KEY,
+        ]);
+        if (!mounted || !savedToken) return;
+
+        if (savedSession) {
+          try {
+            const parsed = JSON.parse(savedSession) as {
+              user?: MobileAuthUser;
+              activeFlatId?: string | null;
+              defaultSociety?: MobileSocietySummary | null;
+            };
+            if (parsed.user) {
+              setToken(savedToken);
+              setUser(parsed.user);
+              setActiveFlatId(parsed.activeFlatId ?? null);
+              setDefaultSociety(parsed.defaultSociety ?? null);
+            }
+          } catch {
+            // Ignore malformed cache
+          }
+        }
+
+        setToken(savedToken);
+        try {
+          const res = await apiFetch<{
+            activeFlatId: string | null;
+            defaultSociety?: MobileSocietySummary | null;
+            user: MobileAuthUser;
+          }>('/api/auth/me', { token: savedToken });
+          if (!mounted) return;
+          const resolvedFlatId =
+            res.activeFlatId ?? res.user.flatMappings[0]?.flatId ?? null;
+          setUser(res.user);
+          setDefaultSociety(res.defaultSociety ?? null);
+          setActiveFlatId(resolvedFlatId);
+          await persistSession(
+            savedToken,
+            res.user,
+            resolvedFlatId,
+            res.defaultSociety ?? null,
+          );
+        } catch (err) {
+          if (
+            mounted &&
+            err instanceof ApiError &&
+            (err.status === 401 || err.status === 403)
+          ) {
+            await AsyncStorage.multiRemove([TOKEN_KEY, SESSION_KEY]);
+            setToken(null);
+            setUser(null);
+            setActiveFlatId(null);
+            setDefaultSociety(null);
+          }
+        }
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    })();
+
+    return () => {
+      mounted = false;
+    };
+  }, [persistSession]);
 
   const requestOtp = async (phone: string) => {
     const res = await apiFetch<{ devOtp?: string }>('/api/auth/request-otp', {
@@ -76,16 +183,22 @@ export function MobileAuthProvider({
       method: 'POST',
       body: JSON.stringify({ phone, otp }),
     });
+    const resolvedFlatId =
+      res.activeFlatId ?? res.user.flatMappings[0]?.flatId ?? null;
     setToken(res.token);
     setUser(res.user);
     setDefaultSociety(res.defaultSociety ?? null);
-    setActiveFlatId(
-      res.activeFlatId ?? res.user.flatMappings[0]?.flatId ?? null,
+    setActiveFlatId(resolvedFlatId);
+    await persistSession(
+      res.token,
+      res.user,
+      resolvedFlatId,
+      res.defaultSociety ?? null,
     );
   };
 
   const switchFlat = async (flatId: string) => {
-    if (!token) return;
+    if (!token || !user) return;
     const res = await apiFetch<{ token: string; activeFlatId: string }>(
       '/api/auth/switch-flat',
       {
@@ -96,9 +209,11 @@ export function MobileAuthProvider({
     );
     setToken(res.token);
     setActiveFlatId(res.activeFlatId);
+    await persistSession(res.token, user, res.activeFlatId, defaultSociety);
   };
 
-  const logout = () => {
+  const logout = async () => {
+    await AsyncStorage.multiRemove([TOKEN_KEY, SESSION_KEY]);
     setToken(null);
     setUser(null);
     setDefaultSociety(null);
@@ -121,6 +236,8 @@ export function MobileAuthProvider({
         activeFlatId,
         activeMapping,
         societyId,
+        defaultSociety,
+        loading,
         requestOtp,
         loginWithOtp,
         switchFlat,

@@ -100,6 +100,7 @@ test('Gate pre-approve pass, guard PIN verify, walk-in approval & checkout', asy
   assert.equal(verifyBody.pass.status, 'USED');
   assert.equal(verifyBody.visitorLog.status, 'CHECKED_IN');
 
+  const walkInVisitorName = `Amazon Delivery ${Date.now()}`;
   const walkInRes = await fetch(`${baseUrl}/api/gate/guard/walk-in`, {
     method: 'POST',
     headers: {
@@ -109,7 +110,7 @@ test('Gate pre-approve pass, guard PIN verify, walk-in approval & checkout', asy
     body: JSON.stringify({
       societyId,
       flatId: resident.activeFlatId,
-      visitorName: 'Amazon Delivery',
+      visitorName: walkInVisitorName,
       visitorType: 'DELIVERY',
     }),
   });
@@ -118,6 +119,27 @@ test('Gate pre-approve pass, guard PIN verify, walk-in approval & checkout', asy
     visitorLog: { id: string; status: string };
   };
   assert.equal(walkInBody.visitorLog.status, 'PENDING_APPROVAL');
+
+  // Rapid duplicate ring within 15s must deduplicate to same visitorLog id
+  const dupRingRes = await fetch(`${baseUrl}/api/gate/guard/walk-in`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${guard.token}`,
+    },
+    body: JSON.stringify({
+      societyId,
+      flatId: resident.activeFlatId,
+      visitorName: walkInVisitorName,
+      visitorType: 'DELIVERY',
+    }),
+  });
+  const dupRingBody = (await dupRingRes.json()) as {
+    visitorLog: { id: string };
+    deduplicated?: boolean;
+  };
+  assert.equal(dupRingBody.visitorLog.id, walkInBody.visitorLog.id);
+  assert.equal(dupRingBody.deduplicated, true);
 
   const ringsRes = await fetch(`${baseUrl}/api/gate/my-pending-rings`, {
     headers: { Authorization: `Bearer ${resident.token}` },

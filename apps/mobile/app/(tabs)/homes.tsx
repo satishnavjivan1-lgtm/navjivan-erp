@@ -2,13 +2,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { formatINR } from '@navjivan/shared';
 import { useMobileAuth } from '../../src/lib/auth-context';
 import { apiFetch } from '../../src/lib/api';
@@ -26,11 +26,12 @@ interface PropertyItem {
 }
 
 export default function MobileHomesScreen() {
-  const { token, user, activeFlatId, activeMapping } = useMobileAuth();
+  const { token, user, activeFlatId, societyId } = useMobileAuth();
   const isAdmin =
     user?.role === 'COMMITTEE_ADMIN' || user?.role === 'SUPER_ADMIN';
   const [listings, setListings] = useState<PropertyItem[]>([]);
   const [description, setDescription] = useState('');
+  const [busyPublish, setBusyPublish] = useState(false);
   const [editing, setEditing] = useState<{
     id: string;
     description: string;
@@ -51,39 +52,57 @@ export default function MobileHomesScreen() {
   }, [loadListings]);
 
   const handleQuickPost = async () => {
-    if (!token || !description.trim()) return;
-    await apiFetch('/api/marketplace/properties', {
-      method: 'POST',
-      token,
-      body: JSON.stringify({
-        societyId: activeMapping?.flat.societyId,
-        flatId: activeFlatId || undefined,
-        propertyCategory: 'RESIDENTIAL',
-        intent: 'RENT',
-        bhk: '2 BHK',
-        buildingType: 'Apartment',
-        city: 'Ahmedabad',
-        pricePaise: 2200000,
-        description: description.trim(),
-        contactPhone: user?.phone || '9825000202',
-      }),
-    });
-    setDescription('');
-    await loadListings();
+    if (busyPublish || !token) return;
+    if (description.trim().length < 5) {
+      Alert.alert(
+        'Enter Details',
+        'Please enter at least 5 characters about the property.',
+      );
+      return;
+    }
+    setBusyPublish(true);
+    try {
+      await apiFetch('/api/marketplace/properties', {
+        method: 'POST',
+        token,
+        body: JSON.stringify({
+          societyId: societyId || undefined,
+          flatId: activeFlatId || undefined,
+          propertyCategory: 'RESIDENTIAL',
+          intent: 'RENT',
+          bhk: '2 BHK',
+          buildingType: 'Apartment',
+          city: 'Ahmedabad',
+          pricePaise: 2200000,
+          description: description.trim(),
+          contactPhone: user?.phone || '9825000202',
+        }),
+      });
+      setDescription('');
+      await loadListings();
+    } catch (err) {
+      Alert.alert('Failed', err instanceof Error ? err.message : 'Error');
+    } finally {
+      setBusyPublish(false);
+    }
   };
 
   const handleSaveEdit = async () => {
     if (!token || !editing) return;
-    await apiFetch(`/api/marketplace/properties/${editing.id}`, {
-      method: 'PATCH',
-      token,
-      body: JSON.stringify({
-        description: editing.description.trim(),
-        pricePaise: Math.round(Number(editing.priceRupees || 0) * 100),
-      }),
-    });
-    setEditing(null);
-    await loadListings();
+    try {
+      await apiFetch(`/api/marketplace/properties/${editing.id}`, {
+        method: 'PATCH',
+        token,
+        body: JSON.stringify({
+          description: editing.description.trim(),
+          pricePaise: Math.round(Number(editing.priceRupees || 0) * 100),
+        }),
+      });
+      setEditing(null);
+      await loadListings();
+    } catch (err) {
+      Alert.alert('Update Failed', err instanceof Error ? err.message : 'Error');
+    }
   };
 
   const handleDelete = (id: string) => {
@@ -94,11 +113,15 @@ export default function MobileHomesScreen() {
         style: 'destructive',
         onPress: async () => {
           if (!token) return;
-          await apiFetch(`/api/marketplace/properties/${id}`, {
-            method: 'DELETE',
-            token,
-          });
-          await loadListings();
+          try {
+            await apiFetch(`/api/marketplace/properties/${id}`, {
+              method: 'DELETE',
+              token,
+            });
+            await loadListings();
+          } catch (err) {
+            Alert.alert('Delete Failed', err instanceof Error ? err.message : 'Error');
+          }
         },
       },
     ]);
@@ -106,7 +129,7 @@ export default function MobileHomesScreen() {
 
   if (!token) {
     return (
-      <SafeAreaView style={styles.emptyWrap}>
+      <SafeAreaView style={styles.emptyWrap} edges={['top']}>
         <Text style={styles.emptyText}>
           Please login from the Home tab first.
         </Text>
@@ -115,7 +138,7 @@ export default function MobileHomesScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>Navjivan Homes</Text>
         <View style={styles.composer}>
@@ -125,8 +148,17 @@ export default function MobileHomesScreen() {
             placeholder="Post 2 BHK flat for rent/sale..."
             style={styles.input}
           />
-          <Pressable style={styles.postBtn} onPress={handleQuickPost}>
-            <Text style={styles.postBtnText}>Publish</Text>
+          <Pressable
+            disabled={busyPublish}
+            style={({ pressed }) => [
+              styles.postBtn,
+              (busyPublish || pressed) && { opacity: 0.7 },
+            ]}
+            onPress={handleQuickPost}
+          >
+            <Text style={styles.postBtnText}>
+              {busyPublish ? '...' : 'Publish'}
+            </Text>
           </Pressable>
         </View>
 

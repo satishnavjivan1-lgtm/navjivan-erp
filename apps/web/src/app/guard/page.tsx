@@ -61,6 +61,8 @@ export default function GuardConsolePage() {
   const [alerts, setAlerts] = useState<SosItem[]>([]);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [submittingWalkIn, setSubmittingWalkIn] = useState(false);
+  const [submittingPin, setSubmittingPin] = useState(false);
   const [walkIn, setWalkIn] = useState({
     flatId: '',
     visitorName: '',
@@ -154,7 +156,9 @@ export default function GuardConsolePage() {
 
   const handleVerifyPin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!token || !societyId) return;
+    if (!token || !societyId || submittingPin) return;
+    setSubmittingPin(true);
+    setErrorMsg(null);
     try {
       const res = await apiFetch<{
         visitorLog: { visitorName: string; flat: { flatNumber: string } };
@@ -169,16 +173,20 @@ export default function GuardConsolePage() {
       );
       await loadGuardData();
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : 'Invalid pass');
+      setErrorMsg(err instanceof Error ? err.message : 'Invalid pass');
+    } finally {
+      setSubmittingPin(false);
     }
   };
 
   const handleWalkIn = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingWalkIn) return;
     if (!token || !societyId || !walkIn.flatId) {
       setErrorMsg('Please select a Block and Flat first');
       return;
     }
+    setSubmittingWalkIn(true);
     setErrorMsg(null);
     try {
       await apiFetch('/api/gate/guard/walk-in', {
@@ -204,6 +212,8 @@ export default function GuardConsolePage() {
       await loadGuardData();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to ring flat');
+    } finally {
+      setSubmittingWalkIn(false);
     }
   };
 
@@ -311,9 +321,10 @@ export default function GuardConsolePage() {
             />
             <button
               type="submit"
-              className="rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+              disabled={submittingPin}
+              className="rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
             >
-              Verify
+              {submittingPin ? 'Checking...' : 'Verify'}
             </button>
           </div>
         </form>
@@ -439,10 +450,10 @@ export default function GuardConsolePage() {
 
           <button
             type="submit"
-            disabled={!walkIn.flatId}
+            disabled={!walkIn.flatId || submittingWalkIn}
             className="w-full rounded-xl bg-amber-600 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
           >
-            Ring Resident for Approval
+            {submittingWalkIn ? 'Sending Ring...' : 'Ring Resident for Approval'}
           </button>
         </form>
       </div>

@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Alert,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { formatINR } from '@navjivan/shared';
 import { useMobileAuth } from '../src/lib/auth-context';
@@ -41,6 +42,7 @@ export default function MobilePaymentsScreen() {
   }>({ openingBalancePaise: 0, closingBalancePaise: 0, entries: [] });
   const [refInput, setRefInput] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     if (!token || !activeFlatId) return;
@@ -64,49 +66,87 @@ export default function MobilePaymentsScreen() {
     loadData().catch(() => {});
   }, [loadData]);
 
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/(tabs)');
+    }
+  };
+
   const handlePayNow = async () => {
-    if (!token || !activeFlatId || invoices.length === 0) return;
-    const res = await apiFetch<{ transaction: { receiptNumber: string } }>(
-      '/api/payments/checkout',
-      {
+    if (!token || !activeFlatId || invoices.length === 0 || busyAction) return;
+    setBusyAction('pay');
+    try {
+      const res = await apiFetch<{ transaction: { receiptNumber: string } }>(
+        '/api/payments/checkout',
+        {
+          method: 'POST',
+          token,
+          body: JSON.stringify({
+            flatId: activeFlatId,
+            invoiceIds: invoices.map((i) => i.id),
+            paymentMethod: 'UPI',
+            upiApp: 'Google Pay',
+          }),
+        },
+      );
+      setNotice(`Paid! Receipt: ${res.transaction.receiptNumber}`);
+      await loadData();
+    } catch (err) {
+      Alert.alert(
+        'Payment Failed',
+        err instanceof Error ? err.message : 'Could not complete payment',
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSubmitProof = async () => {
+    if (!token || !activeFlatId || invoices.length === 0 || busyAction) return;
+    if (refInput.trim().length < 3) {
+      Alert.alert('Enter Reference', 'Please enter valid UTR / reference number.');
+      return;
+    }
+    setBusyAction('proof');
+    try {
+      await apiFetch('/api/payments/proof', {
         method: 'POST',
         token,
         body: JSON.stringify({
           flatId: activeFlatId,
           invoiceIds: invoices.map((i) => i.id),
-          paymentMethod: 'UPI',
-          upiApp: 'Google Pay',
+          amountPaise: totalDuePaise,
+          paymentMode: 'UPI',
+          referenceNumber: refInput.trim(),
+          proofUrl: 'https://navjivan-erp.local/proof.jpg',
         }),
-      },
-    );
-    setNotice(`Paid! Receipt: ${res.transaction.receiptNumber}`);
-    await loadData();
-  };
-
-  const handleSubmitProof = async () => {
-    if (!token || !activeFlatId || invoices.length === 0 || !refInput.trim())
-      return;
-    await apiFetch('/api/payments/proof', {
-      method: 'POST',
-      token,
-      body: JSON.stringify({
-        flatId: activeFlatId,
-        invoiceIds: invoices.map((i) => i.id),
-        amountPaise: totalDuePaise,
-        paymentMode: 'UPI',
-        referenceNumber: refInput.trim(),
-        proofUrl: 'https://navjivan-erp.local/proof.jpg',
-      }),
-    });
-    setRefInput('');
-    setNotice('Payment proof submitted for verification.');
+      });
+      setRefInput('');
+      setNotice('Payment proof submitted for verification.');
+    } catch (err) {
+      Alert.alert(
+        'Submit Failed',
+        err instanceof Error ? err.message : 'Could not submit proof',
+      );
+    } finally {
+      setBusyAction(null);
+    }
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'bottom', 'left', 'right']}>
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.topBar}>
-          <Pressable onPress={() => router.back()}>
+          <Pressable
+            hitSlop={10}
+            onPress={handleBack}
+            style={({ pressed }) => [
+              styles.backBtn,
+              pressed && { opacity: 0.7 },
+            ]}
+          >
             <Text style={styles.backText}>‹ Back</Text>
           </Pressable>
           <Text style={styles.title}>Payments</Text>
@@ -146,9 +186,18 @@ export default function MobilePaymentsScreen() {
             ))}
             {invoices.length > 0 && (
               <>
-                <Pressable style={styles.payBtn} onPress={handlePayNow}>
+                <Pressable
+                  disabled={busyAction === 'pay'}
+                  style={({ pressed }) => [
+                    styles.payBtn,
+                    (busyAction === 'pay' || pressed) && { opacity: 0.7 },
+                  ]}
+                  onPress={handlePayNow}
+                >
                   <Text style={styles.payBtnText}>
-                    Pay {formatINR(totalDuePaise)} via UPI
+                    {busyAction === 'pay'
+                      ? 'Processing...'
+                      : `Pay ${formatINR(totalDuePaise)} via UPI`}
                   </Text>
                 </Pressable>
                 <View style={styles.proofBox}>
@@ -162,10 +211,16 @@ export default function MobilePaymentsScreen() {
                     style={styles.input}
                   />
                   <Pressable
-                    style={styles.proofBtn}
+                    disabled={busyAction === 'proof'}
+                    style={({ pressed }) => [
+                      styles.proofBtn,
+                      (busyAction === 'proof' || pressed) && { opacity: 0.7 },
+                    ]}
                     onPress={handleSubmitProof}
                   >
-                    <Text style={styles.payBtnText}>Upload Proof</Text>
+                    <Text style={styles.payBtnText}>
+                      {busyAction === 'proof' ? 'Uploading...' : 'Upload Proof'}
+                    </Text>
                   </Pressable>
                 </View>
               </>
@@ -187,7 +242,7 @@ export default function MobilePaymentsScreen() {
                 <Text
                   style={[
                     styles.ledgerAmt,
-                    { color: e.direction === 'CREDIT' ? '#e11d48' : '#059669' },
+                    { color: e.direction === 'CREDIT' ? '#059669' : '#e11d48' },
                   ]}
                 >
                   {formatINR(e.amountPaise)}
@@ -215,7 +270,13 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f8fafc' },
   content: { padding: 16, gap: 14 },
   topBar: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  backText: { fontSize: 16, fontWeight: '700', color: '#059669' },
+  backBtn: {
+    backgroundColor: '#ecfdf5',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  backText: { fontSize: 15, fontWeight: '700', color: '#059669' },
   title: { fontSize: 20, fontWeight: '700', color: '#0f172a' },
   notice: {
     backgroundColor: '#ecfdf5',

@@ -7,7 +7,7 @@ import React, {
   useEffect,
   useState,
 } from 'react';
-import { apiFetch } from './api';
+import { ApiError, apiFetch } from './api';
 
 export interface SocietySummary {
   id: string;
@@ -61,6 +61,7 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 const TOKEN_KEY = 'navjivan_erp_token';
+const SESSION_KEY = 'navjivan_erp_session';
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
@@ -79,9 +80,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }>('/api/auth/me', { token: authToken });
     setUser(res.user);
     setDefaultSociety(res.defaultSociety ?? null);
-    setActiveFlatId(
-      res.activeFlatId ?? res.user.flatMappings[0]?.flatId ?? null,
-    );
+    const resolvedFlatId =
+      res.activeFlatId ?? res.user.flatMappings[0]?.flatId ?? null;
+    setActiveFlatId(resolvedFlatId);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(
+        SESSION_KEY,
+        JSON.stringify({
+          user: res.user,
+          defaultSociety: res.defaultSociety ?? null,
+          activeFlatId: resolvedFlatId,
+        }),
+      );
+    }
   }, []);
 
   useEffect(() => {
@@ -91,11 +102,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
       return;
     }
+    if (typeof window !== 'undefined') {
+      const cached = localStorage.getItem(SESSION_KEY);
+      if (cached) {
+        try {
+          const parsed = JSON.parse(cached) as {
+            user?: AuthUser;
+            defaultSociety?: SocietySummary | null;
+            activeFlatId?: string | null;
+          };
+          if (parsed.user) {
+            setUser(parsed.user);
+            setDefaultSociety(parsed.defaultSociety ?? null);
+            setActiveFlatId(parsed.activeFlatId ?? null);
+          }
+        } catch {
+          // Ignore corrupt cache
+        }
+      }
+    }
     setToken(saved);
     loadMe(saved)
-      .catch(() => {
-        localStorage.removeItem(TOKEN_KEY);
-        setToken(null);
+      .catch((err) => {
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          localStorage.removeItem(TOKEN_KEY);
+          localStorage.removeItem(SESSION_KEY);
+          setToken(null);
+          setUser(null);
+        }
       })
       .finally(() => setLoading(false));
   }, [loadMe]);
@@ -119,12 +153,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ phone, otp }),
     });
     localStorage.setItem(TOKEN_KEY, res.token);
+    const resolvedFlatId =
+      res.activeFlatId ?? res.user.flatMappings[0]?.flatId ?? null;
+    localStorage.setItem(
+      SESSION_KEY,
+      JSON.stringify({
+        user: res.user,
+        defaultSociety: res.defaultSociety ?? null,
+        activeFlatId: resolvedFlatId,
+      }),
+    );
     setToken(res.token);
     setUser(res.user);
     setDefaultSociety(res.defaultSociety ?? null);
-    setActiveFlatId(
-      res.activeFlatId ?? res.user.flatMappings[0]?.flatId ?? null,
-    );
+    setActiveFlatId(resolvedFlatId);
   };
 
   const switchFlat = async (flatId: string) => {
@@ -144,6 +186,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = () => {
     localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(SESSION_KEY);
     setToken(null);
     setUser(null);
     setDefaultSociety(null);

@@ -2,13 +2,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMobileAuth } from '../../src/lib/auth-context';
 import { apiFetch } from '../../src/lib/api';
 
@@ -23,13 +23,13 @@ interface PostItem {
 }
 
 export default function MobileForumScreen() {
-  const { token, user, activeFlatId, activeMapping } = useMobileAuth();
-  const societyId = activeMapping?.flat.societyId;
+  const { token, user, activeFlatId, societyId } = useMobileAuth();
   const isAdmin =
     user?.role === 'COMMITTEE_ADMIN' || user?.role === 'SUPER_ADMIN';
 
   const [posts, setPosts] = useState<PostItem[]>([]);
   const [content, setContent] = useState('');
+  const [busyPost, setBusyPost] = useState(false);
   const [editingPost, setEditingPost] = useState<{
     id: string;
     content: string;
@@ -49,39 +49,59 @@ export default function MobileForumScreen() {
   }, [loadPosts]);
 
   const handlePost = async () => {
-    if (!token || !societyId || !content.trim()) return;
-    await apiFetch('/api/community/posts', {
-      method: 'POST',
-      token,
-      body: JSON.stringify({
-        societyId,
-        flatId: activeFlatId || undefined,
-        category: 'FORUM',
-        content: content.trim(),
-      }),
-    });
-    setContent('');
-    await loadPosts();
+    if (busyPost) return;
+    if (!token || !societyId) return;
+    if (!content.trim()) {
+      Alert.alert('Empty Post', 'Please type a message before posting.');
+      return;
+    }
+    setBusyPost(true);
+    try {
+      await apiFetch('/api/community/posts', {
+        method: 'POST',
+        token,
+        body: JSON.stringify({
+          societyId,
+          flatId: activeFlatId || undefined,
+          category: 'FORUM',
+          content: content.trim(),
+        }),
+      });
+      setContent('');
+      await loadPosts();
+    } catch (err) {
+      Alert.alert('Post Failed', err instanceof Error ? err.message : 'Error');
+    } finally {
+      setBusyPost(false);
+    }
   };
 
   const handleLike = async (postId: string) => {
     if (!token) return;
-    await apiFetch(`/api/community/posts/${postId}/like`, {
-      method: 'POST',
-      token,
-    });
-    await loadPosts();
+    try {
+      await apiFetch(`/api/community/posts/${postId}/like`, {
+        method: 'POST',
+        token,
+      });
+      await loadPosts();
+    } catch {
+      // Ignore
+    }
   };
 
   const handleSaveEdit = async () => {
     if (!token || !editingPost || !editingPost.content.trim()) return;
-    await apiFetch(`/api/community/posts/${editingPost.id}`, {
-      method: 'PATCH',
-      token,
-      body: JSON.stringify({ content: editingPost.content.trim() }),
-    });
-    setEditingPost(null);
-    await loadPosts();
+    try {
+      await apiFetch(`/api/community/posts/${editingPost.id}`, {
+        method: 'PATCH',
+        token,
+        body: JSON.stringify({ content: editingPost.content.trim() }),
+      });
+      setEditingPost(null);
+      await loadPosts();
+    } catch (err) {
+      Alert.alert('Update Failed', err instanceof Error ? err.message : 'Error');
+    }
   };
 
   const handleDelete = (postId: string) => {
@@ -92,11 +112,15 @@ export default function MobileForumScreen() {
         style: 'destructive',
         onPress: async () => {
           if (!token) return;
-          await apiFetch(`/api/community/posts/${postId}`, {
-            method: 'DELETE',
-            token,
-          });
-          await loadPosts();
+          try {
+            await apiFetch(`/api/community/posts/${postId}`, {
+              method: 'DELETE',
+              token,
+            });
+            await loadPosts();
+          } catch (err) {
+            Alert.alert('Delete Failed', err instanceof Error ? err.message : 'Error');
+          }
         },
       },
     ]);
@@ -104,7 +128,7 @@ export default function MobileForumScreen() {
 
   if (!token) {
     return (
-      <SafeAreaView style={styles.emptyWrap}>
+      <SafeAreaView style={styles.emptyWrap} edges={['top']}>
         <Text style={styles.emptyText}>
           Please login from the Home tab first.
         </Text>
@@ -113,7 +137,7 @@ export default function MobileForumScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>Society Forum</Text>
         <View style={styles.composer}>
@@ -123,8 +147,15 @@ export default function MobileForumScreen() {
             placeholder="Share something with Navjivan..."
             style={styles.input}
           />
-          <Pressable style={styles.postBtn} onPress={handlePost}>
-            <Text style={styles.postBtnText}>Post</Text>
+          <Pressable
+            disabled={busyPost}
+            style={({ pressed }) => [
+              styles.postBtn,
+              (busyPost || pressed) && { opacity: 0.7 },
+            ]}
+            onPress={handlePost}
+          >
+            <Text style={styles.postBtnText}>{busyPost ? '...' : 'Post'}</Text>
           </Pressable>
         </View>
 

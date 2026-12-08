@@ -1,15 +1,23 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   AppState,
   Modal,
+  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   Vibration,
   View,
 } from 'react-native';
 import { Audio } from 'expo-av';
-import { useMobileAuth } from '../lib/auth-context';
+import * as Notifications from 'expo-notifications';
+import * as TaskManager from 'expo-task-manager';
+import * as BackgroundFetch from 'expo-background-fetch';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MOBILE_TOKEN_KEY, useMobileAuth } from '../lib/auth-context';
 import { apiFetch } from '../lib/api';
 
 interface PendingRingItem {
@@ -23,14 +31,111 @@ interface PendingRingItem {
 }
 
 const DOORBELL_ASSET = require('../../assets/doorbell.wav');
+const RING_CHANNEL_ID = 'visitor-ring';
+const RING_BG_TASK = 'NAVJIVAN_VISITOR_RING_TASK';
+const SEEN_BG_KEY = 'navjivan_seen_ring_ids';
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: true,
+    shouldSetBadge: true,
+  }),
+});
+
+if (!TaskManager.isTaskDefined(RING_BG_TASK)) {
+  TaskManager.defineTask(RING_BG_TASK, async () => {
+    try {
+      const savedToken = await AsyncStorage.getItem(MOBILE_TOKEN_KEY);
+      if (!savedToken) return BackgroundFetch.BackgroundFetchResult.NoData;
+
+      const res = await apiFetch<{ rings: PendingRingItem[] }>(
+        '/api/gate/my-pending-rings',
+        { token: savedToken },
+      );
+      if (!res.rings || res.rings.length === 0) {
+        return BackgroundFetch.BackgroundFetchResult.NoData;
+      }
+
+      const rawSeen = await AsyncStorage.getItem(SEEN_BG_KEY);
+      const seenList: string[] = rawSeen ? JSON.parse(rawSeen) : [];
+      const seenSet = new Set(seenList);
+
+      let triggered = false;
+      for (const ring of res.rings) {
+        if (!seenSet.has(ring.id)) {
+          seenSet.add(ring.id);
+          triggered = true;
+          await Notifications.scheduleNotificationAsync({
+            content: {
+              title: `🔔 Visitor at Gate (${ring.flat.flatNumber})`,
+              body: `${ring.visitorName} (${ring.visitorType}) is waiting at Main Gate. Tap to Allow or Deny.`,
+              sound: 'doorbell.wav',
+              priority: Notifications.AndroidNotificationPriority.MAX,
+              data: { ringId: ring.id },
+            },
+            trigger:
+              Platform.OS === 'android'
+                ? { channelId: RING_CHANNEL_ID, seconds: 1 }
+                : null,
+          });
+        }
+      }
+
+      if (triggered) {
+        await AsyncStorage.setItem(
+          SEEN_BG_KEY,
+          JSON.stringify(Array.from(seenSet).slice(-40)),
+        );
+        return BackgroundFetch.BackgroundFetchResult.NewData;
+      }
+      return BackgroundFetch.BackgroundFetchResult.NoData;
+    } catch {
+      return BackgroundFetch.BackgroundFetchResult.Failed;
+    }
+  });
+}
 
 export function VisitorRingOverlay() {
+  const insets = useSafeAreaInsets();
   const { token, user } = useMobileAuth();
   const [rings, setRings] = useState<PendingRingItem[]>([]);
   const [modalVisible, setModalVisible] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const seenIdsRef = useRef<Set<string>>(new Set());
   const soundRef = useRef<Audio.Sound | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        if (Platform.OS === 'android') {
+          await Notifications.setNotificationChannelAsync(RING_CHANNEL_ID, {
+            name: 'Visitor Doorbell Ring',
+            importance: Notifications.AndroidImportance.MAX,
+            sound: 'doorbell.wav',
+            vibrationPattern: [0, 600, 350, 600],
+            enableVibrate: true,
+            lockscreenVisibility:
+              Notifications.AndroidNotificationVisibility.PUBLIC,
+          });
+        }
+        await Notifications.requestPermissionsAsync();
+        const isRegistered =
+          await TaskManager.isTaskRegisteredAsync(RING_BG_TASK);
+        if (!isRegistered) {
+          await BackgroundFetch.registerTaskAsync(RING_BG_TASK, {
+            minimumInterval: 60,
+            stopOnTerminate: false,
+            startOnBoot: true,
+          });
+        }
+      } catch {
+        // Safe fallback when notifications or background fetch unavailable
+      }
+    })();
+  }, []);
 
   const stopRingtone = useCallback(async () => {
     Vibration.cancel();
@@ -55,7 +160,7 @@ export function VisitorRingOverlay() {
       await Audio.setAudioModeAsync({
         playsInSilentModeIOS: true,
         shouldDuckAndroid: false,
-        staysActiveInBackground: false,
+        staysActiveInBackground: true,
       });
       await stopRingtone();
       const { sound } = await Audio.Sound.createAsync(DOORBELL_ASSET, {
@@ -65,7 +170,7 @@ export function VisitorRingOverlay() {
       });
       soundRef.current = sound;
     } catch {
-      // Fallback to vibration even if audio device is busy
+      // Fallback to vibration + notification
     }
     try {
       Vibration.vibrate([0, 600, 350, 600], true);
@@ -73,6 +178,26 @@ export function VisitorRingOverlay() {
       // Ignore vibration errors
     }
   }, [stopRingtone]);
+
+  const fireSystemNotification = useCallback(async (ring: PendingRingItem) => {
+    try {
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title: `🔔 Visitor at Gate (${ring.flat.flatNumber})`,
+          body: `${ring.visitorName} (${ring.visitorType}) is waiting at Main Gate.`,
+          sound: 'doorbell.wav',
+          priority: Notifications.AndroidNotificationPriority.MAX,
+          data: { ringId: ring.id },
+        },
+        trigger:
+          Platform.OS === 'android'
+            ? { channelId: RING_CHANNEL_ID, seconds: 1 }
+            : null,
+      });
+    } catch {
+      // Ignore notification scheduling errors
+    }
+  }, []);
 
   const fetchPendingRings = useCallback(async () => {
     if (!token || !user || user.flatMappings.length === 0) return;
@@ -95,6 +220,9 @@ export function VisitorRingOverlay() {
         if (!seenIdsRef.current.has(r.id)) {
           seenIdsRef.current.add(r.id);
           hasNewRing = true;
+          if (AppState.currentState !== 'active') {
+            void fireSystemNotification(r);
+          }
         }
       }
 
@@ -106,7 +234,7 @@ export function VisitorRingOverlay() {
     } catch {
       // Ignore transient poll errors
     }
-  }, [token, user, startRingtone, stopRingtone]);
+  }, [token, user, startRingtone, stopRingtone, fireSystemNotification]);
 
   useEffect(() => {
     if (!token || !user || user.flatMappings.length === 0) {
@@ -120,7 +248,7 @@ export function VisitorRingOverlay() {
     void fetchPendingRings();
     const timer = setInterval(() => {
       void fetchPendingRings();
-    }, 3000);
+    }, 3500);
 
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
@@ -128,9 +256,17 @@ export function VisitorRingOverlay() {
       }
     });
 
+    const notifSub = Notifications.addNotificationResponseReceivedListener(
+      () => {
+        setModalVisible(true);
+        void fetchPendingRings();
+      },
+    );
+
     return () => {
       clearInterval(timer);
       sub.remove();
+      notifSub.remove();
       void stopRingtone();
     };
   }, [token, user, fetchPendingRings, stopRingtone]);
@@ -145,7 +281,9 @@ export function VisitorRingOverlay() {
     logId: string,
     decision: 'APPROVED' | 'DENIED' | 'LEAVE_AT_GATE',
   ) => {
-    if (!token) return;
+    if (!token || busyId) return;
+    setBusyId(logId);
+    await stopRingtone();
     try {
       await apiFetch(`/api/gate/visitors/${logId}/decision`, {
         method: 'PATCH',
@@ -156,10 +294,14 @@ export function VisitorRingOverlay() {
       setRings(remaining);
       if (remaining.length === 0) {
         setModalVisible(false);
-        await stopRingtone();
       }
-    } catch {
-      // Keep visible if request failed
+    } catch (err) {
+      Alert.alert(
+        'Action Failed',
+        err instanceof Error ? err.message : 'Could not update visitor status',
+      );
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -175,7 +317,11 @@ export function VisitorRingOverlay() {
               void startRingtone();
             }
           }}
-          style={styles.floatingPill}
+          style={({ pressed }) => [
+            styles.floatingPill,
+            { top: Math.max(insets.top, 12) + 6 },
+            pressed && { opacity: 0.85 },
+          ]}
         >
           <Text style={styles.floatingPillText}>
             🔔 {rings.length} Visitor Waiting at Gate — Tap to Respond
@@ -201,51 +347,89 @@ export function VisitorRingOverlay() {
                   Ringing your flat for entry approval
                 </Text>
               </View>
-              <Pressable onPress={handleMuteOrDismiss} style={styles.muteBtn}>
+              <Pressable
+                hitSlop={10}
+                onPress={handleMuteOrDismiss}
+                style={({ pressed }) => [
+                  styles.muteBtn,
+                  pressed && { opacity: 0.7 },
+                ]}
+              >
                 <Text style={styles.muteText}>🔕 Mute</Text>
               </Pressable>
             </View>
 
-            {rings.map((ring) => (
-              <View key={ring.id} style={styles.ringCard}>
-                <View style={styles.cardTop}>
-                  <Text style={styles.visitorName}>{ring.visitorName}</Text>
-                  <Text style={styles.typePill}>{ring.visitorType}</Text>
-                </View>
-                <Text style={styles.flatText}>
-                  For Flat {ring.flat.flatNumber}
-                  {ring.vehicleNumber
-                    ? ` • Vehicle ${ring.vehicleNumber}`
-                    : ''}
-                </Text>
-                {ring.guard?.name ? (
-                  <Text style={styles.guardText}>
-                    Gate Ring by {ring.guard.name}
-                  </Text>
-                ) : null}
+            <ScrollView style={{ maxHeight: 420 }}>
+              <View style={{ gap: 12 }}>
+                {rings.map((ring) => {
+                  const isBusy = busyId === ring.id;
+                  return (
+                    <View key={ring.id} style={styles.ringCard}>
+                      <View style={styles.cardTop}>
+                        <Text style={styles.visitorName}>
+                          {ring.visitorName}
+                        </Text>
+                        <Text style={styles.typePill}>{ring.visitorType}</Text>
+                      </View>
+                      <Text style={styles.flatText}>
+                        For Flat {ring.flat.flatNumber}
+                        {ring.vehicleNumber
+                          ? ` • Vehicle ${ring.vehicleNumber}`
+                          : ''}
+                      </Text>
+                      {ring.guard?.name ? (
+                        <Text style={styles.guardText}>
+                          Gate Ring by {ring.guard.name}
+                        </Text>
+                      ) : null}
 
-                <View style={styles.btnRow}>
-                  <Pressable
-                    onPress={() => handleDecision(ring.id, 'APPROVED')}
-                    style={[styles.actionBtn, styles.approveBtn]}
-                  >
-                    <Text style={styles.btnLabel}>Allow</Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => handleDecision(ring.id, 'LEAVE_AT_GATE')}
-                    style={[styles.actionBtn, styles.leaveBtn]}
-                  >
-                    <Text style={styles.leaveLabel}>Leave Gate</Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => handleDecision(ring.id, 'DENIED')}
-                    style={[styles.actionBtn, styles.denyBtn]}
-                  >
-                    <Text style={styles.btnLabel}>Deny</Text>
-                  </Pressable>
-                </View>
+                      <View style={styles.btnRow}>
+                        <Pressable
+                          hitSlop={6}
+                          disabled={isBusy}
+                          onPress={() => handleDecision(ring.id, 'APPROVED')}
+                          style={({ pressed }) => [
+                            styles.actionBtn,
+                            styles.approveBtn,
+                            (isBusy || pressed) && { opacity: 0.7 },
+                          ]}
+                        >
+                          <Text style={styles.btnLabel}>
+                            {isBusy ? '...' : 'Allow'}
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          hitSlop={6}
+                          disabled={isBusy}
+                          onPress={() =>
+                            handleDecision(ring.id, 'LEAVE_AT_GATE')
+                          }
+                          style={({ pressed }) => [
+                            styles.actionBtn,
+                            styles.leaveBtn,
+                            (isBusy || pressed) && { opacity: 0.7 },
+                          ]}
+                        >
+                          <Text style={styles.leaveLabel}>Leave Gate</Text>
+                        </Pressable>
+                        <Pressable
+                          hitSlop={6}
+                          disabled={isBusy}
+                          onPress={() => handleDecision(ring.id, 'DENIED')}
+                          style={({ pressed }) => [
+                            styles.actionBtn,
+                            styles.denyBtn,
+                            (isBusy || pressed) && { opacity: 0.7 },
+                          ]}
+                        >
+                          <Text style={styles.btnLabel}>Deny</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  );
+                })}
               </View>
-            ))}
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -256,12 +440,11 @@ export function VisitorRingOverlay() {
 const styles = StyleSheet.create({
   floatingPill: {
     position: 'absolute',
-    top: 48,
     left: 14,
     right: 14,
     zIndex: 99,
     backgroundColor: '#d97706',
-    paddingVertical: 10,
+    paddingVertical: 11,
     paddingHorizontal: 14,
     borderRadius: 14,
     elevation: 6,
@@ -300,8 +483,8 @@ const styles = StyleSheet.create({
   subHeading: { fontSize: 12, color: '#b45309', fontWeight: '600' },
   muteBtn: {
     backgroundColor: '#f1f5f9',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: 10,
   },
   muteText: { fontSize: 12, fontWeight: '700', color: '#334155' },
@@ -333,9 +516,10 @@ const styles = StyleSheet.create({
   btnRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
   actionBtn: {
     flex: 1,
-    paddingVertical: 11,
+    paddingVertical: 12,
     borderRadius: 12,
     alignItems: 'center',
+    justifyContent: 'center',
   },
   approveBtn: { backgroundColor: '#059669' },
   leaveBtn: {

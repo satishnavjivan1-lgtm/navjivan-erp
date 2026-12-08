@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { router } from 'expo-router';
 import { formatINR } from '@navjivan/shared';
@@ -22,6 +23,9 @@ export default function MobileHomeScreen() {
     user,
     activeFlatId,
     activeMapping,
+    societyId,
+    defaultSociety,
+    loading,
     requestOtp,
     loginWithOtp,
     switchFlat,
@@ -30,11 +34,15 @@ export default function MobileHomeScreen() {
 
   const [phone, setPhone] = useState('9825000202');
   const [otp, setOtp] = useState('123456');
+  const [authBusy, setAuthBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<QuickTab>('VISITORS');
   const [duePaise, setDuePaise] = useState(0);
 
-  const societyId = activeMapping?.flat.societyId;
+  const isGuardOrAdmin =
+    user?.role === 'SECURITY_GUARD' ||
+    user?.role === 'COMMITTEE_ADMIN' ||
+    user?.role === 'SUPER_ADMIN';
 
   useEffect(() => {
     if (!token || !societyId) return;
@@ -47,18 +55,31 @@ export default function MobileHomeScreen() {
   }, [token, societyId, activeFlatId]);
 
   const handleDemoLogin = async (demoPhone: string) => {
+    if (authBusy) return;
     setError(null);
+    setAuthBusy(true);
     try {
       const devOtp = await requestOtp(demoPhone);
-      await loginWithOtp(demoPhone, devOtp || '123456');
+      await loginWithOtp(demoPhone, devOtp || otp || '123456');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
+    } finally {
+      setAuthBusy(false);
     }
   };
 
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.loadingWrap} edges={['top', 'bottom']}>
+        <ActivityIndicator size="large" color="#059669" />
+        <Text style={styles.loadingText}>Loading Navjivan ERP...</Text>
+      </SafeAreaView>
+    );
+  }
+
   if (!user) {
     return (
-      <SafeAreaView style={styles.authContainer}>
+      <SafeAreaView style={styles.authContainer} edges={['top', 'bottom']}>
         <StatusBar style="dark" />
         <View style={styles.authCard}>
           <Text style={styles.authTitle}>Navjivan ERP</Text>
@@ -81,13 +102,23 @@ export default function MobileHomeScreen() {
             style={styles.input}
           />
           <Pressable
-            style={styles.primaryBtn}
+            disabled={authBusy}
+            style={({ pressed }) => [
+              styles.primaryBtn,
+              (authBusy || pressed) && { opacity: 0.7 },
+            ]}
             onPress={() => handleDemoLogin(phone)}
           >
-            <Text style={styles.primaryBtnText}>Login with OTP</Text>
+            <Text style={styles.primaryBtnText}>
+              {authBusy ? 'Logging in...' : 'Login with OTP'}
+            </Text>
           </Pressable>
           <Pressable
-            style={styles.secondaryBtn}
+            disabled={authBusy}
+            style={({ pressed }) => [
+              styles.secondaryBtn,
+              (authBusy || pressed) && { opacity: 0.7 },
+            ]}
             onPress={() => handleDemoLogin('9825000202')}
           >
             <Text style={styles.secondaryBtnText}>
@@ -95,7 +126,11 @@ export default function MobileHomeScreen() {
             </Text>
           </Pressable>
           <Pressable
-            style={styles.secondaryBtn}
+            disabled={authBusy}
+            style={({ pressed }) => [
+              styles.secondaryBtn,
+              (authBusy || pressed) && { opacity: 0.7 },
+            ]}
             onPress={() => handleDemoLogin('9825000203')}
           >
             <Text style={styles.secondaryBtnText}>
@@ -103,12 +138,14 @@ export default function MobileHomeScreen() {
             </Text>
           </Pressable>
           <Pressable
-            style={styles.secondaryBtn}
+            disabled={authBusy}
+            style={({ pressed }) => [
+              styles.secondaryBtn,
+              (authBusy || pressed) && { opacity: 0.7 },
+            ]}
             onPress={() => handleDemoLogin('9825000999')}
           >
-            <Text style={styles.secondaryBtnText}>
-              Quick Demo: Gate Guard
-            </Text>
+            <Text style={styles.secondaryBtnText}>Quick Demo: Gate Guard</Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -116,7 +153,7 @@ export default function MobileHomeScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <StatusBar style="dark" />
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* Top Header */}
@@ -129,21 +166,35 @@ export default function MobileHomeScreen() {
             </View>
             <View>
               <Text style={styles.flatTitle}>
-                {activeMapping?.flat.flatNumber || 'Navjivan'}
+                {activeMapping?.flat.flatNumber ||
+                  (user.role === 'SECURITY_GUARD' ? 'Gate Guard' : user.name)}
               </Text>
               <Text style={styles.societySub}>
-                {activeMapping?.flat.society.name}
+                {activeMapping?.flat.society.name ||
+                  defaultSociety?.name ||
+                  'Navjivan Flats'}
               </Text>
             </View>
           </View>
-          <Pressable onPress={logout} style={styles.logoutPill}>
+          <Pressable
+            hitSlop={10}
+            onPress={logout}
+            style={({ pressed }) => [
+              styles.logoutPill,
+              pressed && { opacity: 0.7 },
+            ]}
+          >
             <Text style={styles.logoutText}>Logout</Text>
           </Pressable>
         </View>
 
         {/* Flat Switcher Pills if multiple flats */}
         {user.flatMappings.length > 1 && (
-          <View style={styles.switcherRow}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.switcherRow}
+          >
             {user.flatMappings.map((m) => (
               <Pressable
                 key={m.flatId}
@@ -163,19 +214,42 @@ export default function MobileHomeScreen() {
                 </Text>
               </Pressable>
             ))}
-          </View>
+          </ScrollView>
         )}
 
         {/* Banner */}
         <View style={styles.banner}>
           <Text style={styles.bannerTag}>NAVJIVAN ERP</Text>
           <Text style={styles.bannerTitle}>
-            {activeMapping?.flat.society.name || 'Navjivan Flats'}
+            {activeMapping?.flat.society.name ||
+              defaultSociety?.name ||
+              'Navjivan Flats'}
           </Text>
           <Text style={styles.bannerSub}>
             Smart Gate Security, Billing &amp; Community Portal
           </Text>
         </View>
+
+        {/* Guard Quick Access Banner */}
+        {isGuardOrAdmin && (
+          <Pressable
+            onPress={() => router.push('/gate')}
+            style={({ pressed }) => [
+              styles.guardBanner,
+              pressed && { opacity: 0.85 },
+            ]}
+          >
+            <View>
+              <Text style={styles.guardBannerTitle}>
+                🛡️ Gate Guard &amp; Walk-in Ring
+              </Text>
+              <Text style={styles.guardBannerSub}>
+                Select Block A/B/C/D → Flat → Ring Resident / Verify PIN
+              </Text>
+            </View>
+            <Text style={styles.guardBannerArrow}>Open ›</Text>
+          </Pressable>
+        )}
 
         {/* 4 Quick Switch Tabs */}
         <View style={styles.card}>
@@ -212,50 +286,91 @@ export default function MobileHomeScreen() {
           <View style={styles.gridRow}>
             {activeTab === 'VISITORS' && (
               <>
-                <ActionChip label="Pre-Approve" onPress={() => router.push('/gate')} />
-                <ActionChip label="Daily Help" onPress={() => router.push('/daily-help')} />
-                <ActionChip label="Gate Pass" onPress={() => router.push('/gate')} />
+                <ActionChip
+                  label="Gate & Ring"
+                  onPress={() => router.push('/gate')}
+                />
+                <ActionChip
+                  label="Daily Help"
+                  onPress={() => router.push('/daily-help')}
+                />
+                <ActionChip
+                  label="Gate Pass"
+                  onPress={() => router.push('/gate')}
+                />
               </>
             )}
             {activeTab === 'MY_BILLS' && (
               <>
-                <ActionChip label="Maintenance" onPress={() => router.push('/payments')} />
-                <ActionChip label="Utility" onPress={() => router.push('/payments')} />
-                <ActionChip label="Pay Rent" onPress={() => router.push('/payments')} />
+                <ActionChip
+                  label="Maintenance"
+                  onPress={() => router.push('/payments')}
+                />
+                <ActionChip
+                  label="Utility"
+                  onPress={() => router.push('/payments')}
+                />
+                <ActionChip
+                  label="Ledger"
+                  onPress={() => router.push('/payments')}
+                />
               </>
             )}
             {activeTab === 'SOCIETY' && (
               <>
-                <ActionChip label="Contacts" onPress={() => router.push('/society')} />
-                <ActionChip label="Committee" onPress={() => router.push('/society')} />
-                <ActionChip label="Directory" onPress={() => router.push('/society')} />
+                <ActionChip
+                  label="Contacts"
+                  onPress={() => router.push('/(tabs)/society')}
+                />
+                <ActionChip
+                  label="Committee"
+                  onPress={() => router.push('/(tabs)/society')}
+                />
+                <ActionChip
+                  label="Forum"
+                  onPress={() => router.push('/(tabs)/forum')}
+                />
               </>
             )}
             {activeTab === 'SERVICES' && (
               <>
-                <ActionChip label="Cleaning" onPress={() => router.push('/services')} />
-                <ActionChip label="Plumbing" onPress={() => router.push('/services')} />
-                <ActionChip label="Painting" onPress={() => router.push('/services')} />
+                <ActionChip
+                  label="Cleaning"
+                  onPress={() => router.push('/(tabs)/services')}
+                />
+                <ActionChip
+                  label="Plumbing"
+                  onPress={() => router.push('/(tabs)/services')}
+                />
+                <ActionChip
+                  label="Homes"
+                  onPress={() => router.push('/(tabs)/homes')}
+                />
               </>
             )}
           </View>
         </View>
 
         {/* Inline Due Strip */}
-        <Pressable
-          onPress={() => router.push('/payments')}
-          style={styles.dueStrip}
-        >
-          <View>
-            <Text style={styles.dueTitle}>
-              {formatINR(duePaise)} | Maintenance Bill
-            </Text>
-            <Text style={styles.dueSub}>
-              {duePaise > 0 ? 'DUE — Tap to pay' : 'All dues cleared'}
-            </Text>
-          </View>
-          <Text style={styles.payNowText}>Pay now ›</Text>
-        </Pressable>
+        {activeFlatId ? (
+          <Pressable
+            onPress={() => router.push('/payments')}
+            style={({ pressed }) => [
+              styles.dueStrip,
+              pressed && { opacity: 0.8 },
+            ]}
+          >
+            <View>
+              <Text style={styles.dueTitle}>
+                {formatINR(duePaise)} | Maintenance Bill
+              </Text>
+              <Text style={styles.dueSub}>
+                {duePaise > 0 ? 'DUE — Tap to pay' : 'All dues cleared'}
+              </Text>
+            </View>
+            <Text style={styles.payNowText}>Pay now ›</Text>
+          </Pressable>
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );
@@ -269,13 +384,24 @@ function ActionChip({
   onPress: () => void;
 }) {
   return (
-    <Pressable onPress={onPress} style={styles.actionChip}>
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [styles.actionChip, pressed && { opacity: 0.7 }]}
+    >
       <Text style={styles.actionChipText}>{label}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
+  loadingWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#f8fafc',
+    gap: 10,
+  },
+  loadingText: { fontSize: 13, color: '#64748b', fontWeight: '600' },
   authContainer: {
     flex: 1,
     backgroundColor: '#f8fafc',
@@ -317,7 +443,7 @@ const styles = StyleSheet.create({
   },
   secondaryBtnText: { color: '#334155', fontWeight: '600', fontSize: 13 },
   container: { flex: 1, backgroundColor: '#f8fafc' },
-  scrollContent: { padding: 16, gap: 14 },
+  scrollContent: { padding: 16, gap: 14, paddingBottom: 24 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -337,8 +463,8 @@ const styles = StyleSheet.create({
   societySub: { fontSize: 12, color: '#64748b' },
   logoutPill: {
     backgroundColor: '#f1f5f9',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: 999,
   },
   logoutText: { fontSize: 12, fontWeight: '600', color: '#475569' },
@@ -348,7 +474,7 @@ const styles = StyleSheet.create({
     borderColor: '#cbd5e1',
     borderRadius: 999,
     paddingHorizontal: 12,
-    paddingVertical: 5,
+    paddingVertical: 6,
     backgroundColor: '#ffffff',
   },
   flatPillActive: { borderColor: '#059669', backgroundColor: '#ecfdf5' },
@@ -372,6 +498,20 @@ const styles = StyleSheet.create({
     color: '#ffffff',
   },
   bannerSub: { marginTop: 4, fontSize: 12, color: '#d1fae5' },
+  guardBanner: {
+    backgroundColor: '#fffbeb',
+    borderWidth: 1.5,
+    borderColor: '#f59e0b',
+    borderRadius: 16,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  guardBannerTitle: { fontSize: 14, fontWeight: '800', color: '#92400e' },
+  guardBannerSub: { marginTop: 2, fontSize: 11, color: '#b45309' },
+  guardBannerArrow: { fontSize: 13, fontWeight: '800', color: '#d97706' },
   card: {
     backgroundColor: '#ffffff',
     borderRadius: 16,
@@ -382,7 +522,7 @@ const styles = StyleSheet.create({
   tabRow: { flexDirection: 'row', gap: 6, marginBottom: 12 },
   tabBtn: {
     flex: 1,
-    paddingVertical: 8,
+    paddingVertical: 9,
     borderRadius: 10,
     backgroundColor: '#f1f5f9',
     alignItems: 'center',

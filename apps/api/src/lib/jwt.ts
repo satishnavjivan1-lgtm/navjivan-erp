@@ -12,7 +12,7 @@ function getJwtSecret(): string {
 }
 
 export function signAuthToken(payload: AuthTokenPayload): string {
-  const expiresIn = (process.env.JWT_EXPIRES_IN || '30d') as SignOptions['expiresIn'];
+  const expiresIn = (process.env.JWT_EXPIRES_IN || '365d') as SignOptions['expiresIn'];
   return jwt.sign(payload, getJwtSecret(), { expiresIn });
 }
 

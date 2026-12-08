@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Alert,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { formatINR } from '@navjivan/shared';
 import { useMobileAuth } from '../../src/lib/auth-context';
 import { apiFetch } from '../../src/lib/api';
@@ -23,6 +24,7 @@ export default function MobileServicesScreen() {
   const { token, activeMapping } = useMobileAuth();
   const [services, setServices] = useState<ServiceItem[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
+  const [bookingId, setBookingId] = useState<string | null>(null);
 
   const loadServices = useCallback(async () => {
     if (!token) return;
@@ -38,29 +40,39 @@ export default function MobileServicesScreen() {
   }, [loadServices]);
 
   const handleBook = async (service: ServiceItem) => {
-    if (!token) return;
-    const res = await apiFetch<{ booking: { finalPaise: number } }>(
-      '/api/marketplace/bookings',
-      {
-        method: 'POST',
-        token,
-        body: JSON.stringify({
-          categoryId: service.id,
-          flatNumber: activeMapping?.flat.flatNumber || 'A-101',
-          scheduledDate: new Date().toISOString(),
-          timeSlot: '10:00 AM - 12:00 PM',
-          couponCode: 'NEWCLEAN10',
-        }),
-      },
-    );
-    setNotice(
-      `Booked ${service.name} (${formatINR(res.booking.finalPaise)} with NEWCLEAN10)`,
-    );
+    if (!token || bookingId) return;
+    setBookingId(service.id);
+    try {
+      const res = await apiFetch<{ booking: { finalPaise: number } }>(
+        '/api/marketplace/bookings',
+        {
+          method: 'POST',
+          token,
+          body: JSON.stringify({
+            categoryId: service.id,
+            flatNumber: activeMapping?.flat.flatNumber || 'A-101',
+            scheduledDate: new Date().toISOString(),
+            timeSlot: '10:00 AM - 12:00 PM',
+            couponCode: 'NEWCLEAN10',
+          }),
+        },
+      );
+      setNotice(
+        `Booked ${service.name} (${formatINR(res.booking.finalPaise)} with NEWCLEAN10)`,
+      );
+    } catch (err) {
+      Alert.alert(
+        'Booking Failed',
+        err instanceof Error ? err.message : 'Could not book service',
+      );
+    } finally {
+      setBookingId(null);
+    }
   };
 
   if (!token) {
     return (
-      <SafeAreaView style={styles.emptyWrap}>
+      <SafeAreaView style={styles.emptyWrap} edges={['top']}>
         <Text style={styles.emptyText}>
           Please login from the Home tab first.
         </Text>
@@ -69,7 +81,7 @@ export default function MobileServicesScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>Home Services</Text>
         <View style={styles.couponBanner}>
@@ -90,8 +102,17 @@ export default function MobileServicesScreen() {
                 From {formatINR(s.basePricePaise, false)}
               </Text>
             </View>
-            <Pressable style={styles.bookBtn} onPress={() => handleBook(s)}>
-              <Text style={styles.bookBtnText}>Book</Text>
+            <Pressable
+              disabled={bookingId === s.id}
+              style={({ pressed }) => [
+                styles.bookBtn,
+                (bookingId === s.id || pressed) && { opacity: 0.7 },
+              ]}
+              onPress={() => handleBook(s)}
+            >
+              <Text style={styles.bookBtnText}>
+                {bookingId === s.id ? '...' : 'Book'}
+              </Text>
             </Pressable>
           </View>
         ))}
