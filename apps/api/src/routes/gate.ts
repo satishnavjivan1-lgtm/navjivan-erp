@@ -6,6 +6,7 @@ import {
   generateGatePin,
 } from '@navjivan/shared';
 import { prisma } from '../lib/prisma';
+import { sendVisitorRingPush } from '../lib/push';
 import { emitToFlat, emitToSociety } from '../lib/socket';
 import {
   authenticate,
@@ -263,6 +264,13 @@ gateRouter.post(
     });
 
     emitToFlat(body.flatId, 'visitor:ring', log);
+    void sendVisitorRingPush({
+      flatId: body.flatId,
+      flatNumber: log.flat.flatNumber,
+      ringId: log.id,
+      visitorName: log.visitorName,
+      visitorType: log.visitorType,
+    });
     res.status(201).json({ visitorLog: log });
   },
 );

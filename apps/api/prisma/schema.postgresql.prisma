@@ -91,6 +91,8 @@ model Flat {
 model User {
   id                String   @id @default(cuid())
   phone             String   @unique
+  username          String?  @unique
+  passwordHash      String?
   email             String?
   name              String
   avatarUrl         String?

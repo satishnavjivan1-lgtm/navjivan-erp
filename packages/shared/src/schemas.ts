@@ -20,6 +20,15 @@ export const SwitchFlatSchema = z.object({
   flatId: z.string().min(1, 'flatId is required'),
 });
 
+export const PasswordLoginSchema = z.object({
+  username: z.string().trim().min(2, 'Username or phone is required').max(80),
+  password: z.string().min(4, 'Password is required').max(128),
+});
+
+export const RegisterPushTokenSchema = z.object({
+  pushToken: z.string().trim().min(10, 'Valid push token is required').max(512),
+});
+
 export const CreateVisitorPreApproveSchema = z.object({
   flatId: z.string().min(1),
   visitorName: z.string().trim().min(2).max(80),

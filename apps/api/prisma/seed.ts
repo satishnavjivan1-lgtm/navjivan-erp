@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
+import { hashPassword } from '../src/lib/password';
 
 const prisma = new PrismaClient();
 
@@ -285,9 +286,14 @@ async function main() {
 
   const chairman = await prisma.user.upsert({
     where: { phone: '9825000001' },
-    update: {},
+    update: {
+      username: 'admin',
+      passwordHash: hashPassword('Admin@123'),
+    },
     create: {
       phone: '9825000001',
+      username: 'admin',
+      passwordHash: hashPassword('Admin@123'),
       name: 'Manish Chauhan',
       role: 'COMMITTEE_ADMIN',
       profileCompletion: 100,
@@ -296,9 +302,14 @@ async function main() {
 
   const treasurer = await prisma.user.upsert({
     where: { phone: '9825000002' },
-    update: {},
+    update: {
+      username: 'treasurer',
+      passwordHash: hashPassword('Admin@123'),
+    },
     create: {
       phone: '9825000002',
+      username: 'treasurer',
+      passwordHash: hashPassword('Admin@123'),
       name: 'Hemendra Jani',
       role: 'COMMITTEE_ADMIN',
       profileCompletion: 100,
@@ -308,9 +319,15 @@ async function main() {
   // Resident 1: Kirit Panchal (A-101 primary, B-102 secondary)
   const resident1 = await prisma.user.upsert({
     where: { phone: '9825000202' },
-    update: { name: 'Kirit Panchal' },
+    update: {
+      name: 'Kirit Panchal',
+      username: 'resident1',
+      passwordHash: hashPassword('Resident@123'),
+    },
     create: {
       phone: '9825000202',
+      username: 'resident1',
+      passwordHash: hashPassword('Resident@123'),
       name: 'Kirit Panchal',
       role: 'RESIDENT',
       profileCompletion: 100,
@@ -320,9 +337,15 @@ async function main() {
   // Resident 2: Rajesh Patel (C-101 primary, D-101 secondary)
   const resident2 = await prisma.user.upsert({
     where: { phone: '9825000203' },
-    update: { name: 'Rajesh Patel' },
+    update: {
+      name: 'Rajesh Patel',
+      username: 'resident2',
+      passwordHash: hashPassword('Resident@123'),
+    },
     create: {
       phone: '9825000203',
+      username: 'resident2',
+      passwordHash: hashPassword('Resident@123'),
       name: 'Rajesh Patel',
       role: 'RESIDENT',
       profileCompletion: 100,
@@ -331,9 +354,14 @@ async function main() {
 
   const guard = await prisma.user.upsert({
     where: { phone: '9825000999' },
-    update: {},
+    update: {
+      username: 'guard',
+      passwordHash: hashPassword('Guard@123'),
+    },
     create: {
       phone: '9825000999',
+      username: 'guard',
+      passwordHash: hashPassword('Guard@123'),
       name: 'Rameshbhai Guard',
       role: 'SECURITY_GUARD',
       profileCompletion: 100,

@@ -1,12 +1,16 @@
 import { Router } from 'express';
 import {
+  PasswordLoginSchema,
+  RegisterPushTokenSchema,
   RequestOtpSchema,
   SwitchFlatSchema,
   VerifyOtpSchema,
   type UserRole,
 } from '@navjivan/shared';
 import { prisma } from '../lib/prisma';
+import { ensurePostgresAuthReady } from '../lib/auth-bootstrap';
 import { signAuthToken } from '../lib/jwt';
+import { verifyPassword } from '../lib/password';
 import { authenticate, type AuthenticatedRequest } from '../middleware/auth';
 import { validateBody } from '../middleware/validate';
 
@@ -17,7 +21,7 @@ function generateOtpCode(): string {
 }
 
 async function loadUserProfile(userId: string) {
-  return prisma.user.findUnique({
+  const user = await prisma.user.findUnique({
     where: { id: userId },
     include: {
       flatMappings: {
@@ -34,7 +38,57 @@ async function loadUserProfile(userId: string) {
       },
     },
   });
+  if (!user) return null;
+  const { passwordHash: _ignored, ...safeUser } = user;
+  return safeUser;
 }
+
+authRouter.post(
+  '/login',
+  validateBody(PasswordLoginSchema),
+  async (req, res) => {
+    await ensurePostgresAuthReady();
+    const { username, password } = req.body as {
+      username: string;
+      password: string;
+    };
+
+    const user = await prisma.user.findFirst({
+      where: {
+        OR: [{ username: username.toLowerCase() }, { username }, { phone: username }],
+      },
+    });
+
+    if (!user || !user.passwordHash || !verifyPassword(password, user.passwordHash)) {
+      res.status(401).json({ error: 'Invalid username or password' });
+      return;
+    }
+
+    if (!user.isActive) {
+      res.status(403).json({ error: 'Account is deactivated' });
+      return;
+    }
+
+    const profile = await loadUserProfile(user.id);
+    const activeFlatId = profile?.flatMappings[0]?.flatId;
+    const defaultSociety =
+      profile?.flatMappings[0]?.flat.society ??
+      (await prisma.society.findFirst({ orderBy: { createdAt: 'asc' } }));
+
+    const token = signAuthToken({
+      userId: user.id,
+      role: user.role as UserRole,
+      activeFlatId,
+    });
+
+    res.json({
+      token,
+      activeFlatId: activeFlatId ?? null,
+      defaultSociety: defaultSociety ?? null,
+      user: profile,
+    });
+  },
+);
 
 authRouter.post(
   '/request-otp',
@@ -63,6 +117,7 @@ authRouter.post(
   '/verify-otp',
   validateBody(VerifyOtpSchema),
   async (req, res) => {
+    await ensurePostgresAuthReady();
     const { phone, otp, name } = req.body as {
       phone: string;
       otp: string;
@@ -169,5 +224,31 @@ authRouter.post(
       activeFlatId: flatId,
       flat: mapping.flat,
     });
+  },
+);
+
+authRouter.post(
+  '/push-token',
+  authenticate,
+  validateBody(RegisterPushTokenSchema),
+  async (req: AuthenticatedRequest, res) => {
+    const { pushToken } = req.body as { pushToken: string };
+    await prisma.user.update({
+      where: { id: req.auth!.userId },
+      data: { fcmToken: pushToken },
+    });
+    res.json({ ok: true });
+  },
+);
+
+authRouter.delete(
+  '/push-token',
+  authenticate,
+  async (req: AuthenticatedRequest, res) => {
+    await prisma.user.update({
+      where: { id: req.auth!.userId },
+      data: { fcmToken: null },
+    });
+    res.json({ ok: true });
   },
 );
