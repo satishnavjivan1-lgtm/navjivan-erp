@@ -12,6 +12,7 @@ import {
   View,
 } from 'react-native';
 import { Audio } from 'expo-av';
+import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import * as BackgroundFetch from 'expo-background-fetch';
@@ -117,6 +118,7 @@ export function VisitorRingOverlay() {
             sound: 'doorbell.wav',
             vibrationPattern: [0, 600, 350, 600],
             enableVibrate: true,
+            bypassDnd: true,
             lockscreenVisibility:
               Notifications.AndroidNotificationVisibility.PUBLIC,
           });
@@ -237,6 +239,41 @@ export function VisitorRingOverlay() {
   }, [token, user, startRingtone, stopRingtone, fireSystemNotification]);
 
   useEffect(() => {
+    if (!token || !user) return;
+    let active = true;
+    (async () => {
+      try {
+        const perms = await Notifications.getPermissionsAsync();
+        let finalStatus = perms.status;
+        if (finalStatus !== 'granted') {
+          const req = await Notifications.requestPermissionsAsync();
+          finalStatus = req.status;
+        }
+        if (finalStatus !== 'granted' || !active) return;
+
+        const projectId =
+          Constants.expoConfig?.extra?.eas?.projectId ??
+          Constants.easConfig?.projectId;
+        const tokenRes = await Notifications.getExpoPushTokenAsync(
+          projectId ? { projectId } : undefined,
+        );
+        if (!active || !tokenRes?.data) return;
+
+        await apiFetch('/api/auth/push-token', {
+          method: 'POST',
+          token,
+          body: JSON.stringify({ pushToken: tokenRes.data }),
+        });
+      } catch {
+        // Ignore on web/simulator or when EAS projectId is not configured
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [token, user]);
+
+  useEffect(() => {
     if (!token || !user || user.flatMappings.length === 0) {
       setRings([]);
       setModalVisible(false);
@@ -256,6 +293,10 @@ export function VisitorRingOverlay() {
       }
     });
 
+    const receivedSub = Notifications.addNotificationReceivedListener(() => {
+      void fetchPendingRings();
+    });
+
     const notifSub = Notifications.addNotificationResponseReceivedListener(
       () => {
         setModalVisible(true);
@@ -266,6 +307,7 @@ export function VisitorRingOverlay() {
     return () => {
       clearInterval(timer);
       sub.remove();
+      receivedSub.remove();
       notifSub.remove();
       void stopRingtone();
     };

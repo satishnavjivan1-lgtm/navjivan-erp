@@ -50,6 +50,7 @@ interface MobileAuthContextValue {
   loading: boolean;
   requestOtp: (phone: string) => Promise<string | undefined>;
   loginWithOtp: (phone: string, otp: string) => Promise<void>;
+  loginWithPassword: (username: string, password: string) => Promise<void>;
   switchFlat: (flatId: string) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -117,6 +118,7 @@ export function MobileAuthProvider({
               setUser(parsed.user);
               setActiveFlatId(parsed.activeFlatId ?? null);
               setDefaultSociety(parsed.defaultSociety ?? null);
+              setLoading(false);
             }
           } catch {
             // Ignore malformed cache
@@ -197,6 +199,30 @@ export function MobileAuthProvider({
     );
   };
 
+  const loginWithPassword = async (username: string, password: string) => {
+    const res = await apiFetch<{
+      token: string;
+      activeFlatId: string | null;
+      defaultSociety?: MobileSocietySummary | null;
+      user: MobileAuthUser;
+    }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    });
+    const resolvedFlatId =
+      res.activeFlatId ?? res.user.flatMappings[0]?.flatId ?? null;
+    setToken(res.token);
+    setUser(res.user);
+    setDefaultSociety(res.defaultSociety ?? null);
+    setActiveFlatId(resolvedFlatId);
+    await persistSession(
+      res.token,
+      res.user,
+      resolvedFlatId,
+      res.defaultSociety ?? null,
+    );
+  };
+
   const switchFlat = async (flatId: string) => {
     if (!token || !user) return;
     const res = await apiFetch<{ token: string; activeFlatId: string }>(
@@ -213,6 +239,12 @@ export function MobileAuthProvider({
   };
 
   const logout = async () => {
+    if (token) {
+      await apiFetch('/api/auth/push-token', {
+        method: 'DELETE',
+        token,
+      }).catch(() => {});
+    }
     await AsyncStorage.multiRemove([TOKEN_KEY, SESSION_KEY]);
     setToken(null);
     setUser(null);
@@ -240,6 +272,7 @@ export function MobileAuthProvider({
         loading,
         requestOtp,
         loginWithOtp,
+        loginWithPassword,
         switchFlat,
         logout,
       }}

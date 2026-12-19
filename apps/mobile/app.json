@@ -2,6 +2,7 @@
   "expo": {
     "name": "Navjivan ERP",
     "slug": "navjivan-erp",
+    "owner": "satish.navjivan1",
     "scheme": "navjivan-erp",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -12,6 +13,7 @@
     },
     "android": {
       "package": "com.navjivan.erp",
+      "googleServicesFile": "./google-services.json",
       "permissions": [
         "VIBRATE",
         "POST_NOTIFICATIONS",
@@ -24,9 +26,17 @@
       [
         "expo-notifications",
         {
-          "sounds": ["./assets/doorbell.wav"]
+          "sounds": [
+            "./assets/doorbell.wav"
+          ]
         }
       ]
-    ]
+    ],
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "661cc605-d3b9-4d8d-81d0-c773d87d958b"
+      }
+    }
   }
 }

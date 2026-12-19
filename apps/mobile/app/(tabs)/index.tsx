@@ -26,14 +26,13 @@ export default function MobileHomeScreen() {
     societyId,
     defaultSociety,
     loading,
-    requestOtp,
-    loginWithOtp,
+    loginWithPassword,
     switchFlat,
     logout,
   } = useMobileAuth();
 
-  const [phone, setPhone] = useState('9825000202');
-  const [otp, setOtp] = useState('123456');
+  const [username, setUsername] = useState('resident1');
+  const [password, setPassword] = useState('Resident@123');
   const [authBusy, setAuthBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<QuickTab>('VISITORS');
@@ -54,13 +53,12 @@ export default function MobileHomeScreen() {
       .catch(() => {});
   }, [token, societyId, activeFlatId]);
 
-  const handleDemoLogin = async (demoPhone: string) => {
+  const handlePasswordLogin = async (u: string, p: string) => {
     if (authBusy) return;
     setError(null);
     setAuthBusy(true);
     try {
-      const devOtp = await requestOtp(demoPhone);
-      await loginWithOtp(demoPhone, devOtp || otp || '123456');
+      await loginWithPassword(u.trim(), p);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
@@ -88,17 +86,19 @@ export default function MobileHomeScreen() {
           </Text>
           {error ? <Text style={styles.errorText}>{error}</Text> : null}
           <TextInput
-            value={phone}
-            onChangeText={setPhone}
-            placeholder="Mobile Number"
-            keyboardType="phone-pad"
+            value={username}
+            onChangeText={setUsername}
+            placeholder="Username or Mobile"
+            autoCapitalize="none"
+            autoCorrect={false}
             style={styles.input}
           />
           <TextInput
-            value={otp}
-            onChangeText={setOtp}
-            placeholder="OTP (123456)"
-            keyboardType="number-pad"
+            value={password}
+            onChangeText={setPassword}
+            placeholder="Password"
+            secureTextEntry
+            autoCapitalize="none"
             style={styles.input}
           />
           <Pressable
@@ -107,10 +107,10 @@ export default function MobileHomeScreen() {
               styles.primaryBtn,
               (authBusy || pressed) && { opacity: 0.7 },
             ]}
-            onPress={() => handleDemoLogin(phone)}
+            onPress={() => handlePasswordLogin(username, password)}
           >
             <Text style={styles.primaryBtnText}>
-              {authBusy ? 'Logging in...' : 'Login with OTP'}
+              {authBusy ? 'Logging in...' : 'Login'}
             </Text>
           </Pressable>
           <Pressable
@@ -119,10 +119,10 @@ export default function MobileHomeScreen() {
               styles.secondaryBtn,
               (authBusy || pressed) && { opacity: 0.7 },
             ]}
-            onPress={() => handleDemoLogin('9825000202')}
+            onPress={() => handlePasswordLogin('resident1', 'Resident@123')}
           >
             <Text style={styles.secondaryBtnText}>
-              Quick Demo: Resident 1 (A-101)
+              1. Resident (resident1 / A-101)
             </Text>
           </Pressable>
           <Pressable
@@ -131,10 +131,10 @@ export default function MobileHomeScreen() {
               styles.secondaryBtn,
               (authBusy || pressed) && { opacity: 0.7 },
             ]}
-            onPress={() => handleDemoLogin('9825000203')}
+            onPress={() => handlePasswordLogin('guard', 'Guard@123')}
           >
             <Text style={styles.secondaryBtnText}>
-              Quick Demo: Resident 2 (C-101)
+              2. Security Guard (guard)
             </Text>
           </Pressable>
           <Pressable
@@ -143,9 +143,11 @@ export default function MobileHomeScreen() {
               styles.secondaryBtn,
               (authBusy || pressed) && { opacity: 0.7 },
             ]}
-            onPress={() => handleDemoLogin('9825000999')}
+            onPress={() => handlePasswordLogin('admin', 'Admin@123')}
           >
-            <Text style={styles.secondaryBtnText}>Quick Demo: Gate Guard</Text>
+            <Text style={styles.secondaryBtnText}>
+              3. Society Admin (admin)
+            </Text>
           </Pressable>
         </View>
       </SafeAreaView>
