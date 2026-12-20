@@ -32,7 +32,7 @@ interface PendingRingItem {
 }
 
 const DOORBELL_ASSET = require('../../assets/doorbell.wav');
-const RING_CHANNEL_ID = 'visitor-ring';
+const RING_CHANNEL_ID = 'visitor-ring-v2';
 const RING_BG_TASK = 'NAVJIVAN_VISITOR_RING_TASK';
 const SEEN_BG_KEY = 'navjivan_seen_ring_ids';
 
@@ -119,6 +119,10 @@ export function VisitorRingOverlay() {
             vibrationPattern: [0, 600, 350, 600],
             enableVibrate: true,
             bypassDnd: true,
+            audioAttributes: {
+              usage: Notifications.AndroidAudioUsage.NOTIFICATION_RINGTONE,
+              contentType: Notifications.AndroidAudioContentType.SONIFICATION,
+            },
             lockscreenVisibility:
               Notifications.AndroidNotificationVisibility.PUBLIC,
           });

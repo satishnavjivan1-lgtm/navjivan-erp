@@ -8,7 +8,14 @@ interface VisitorRingPushPayload {
   visitorType: string;
 }
 
+export interface VisitorRingPushResult {
+  targetedTokens: number;
+  ok: boolean;
+  error?: string;
+}
+
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
+const VISITOR_RING_CHANNEL_ID = 'visitor-ring-v2';
 
 /**
  * Send high-priority Expo push notifications with custom doorbell alert tone
@@ -16,7 +23,7 @@ const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
  */
 export async function sendVisitorRingPush(
   payload: VisitorRingPushPayload,
-): Promise<void> {
+): Promise<VisitorRingPushResult> {
   try {
     const mappings = await prisma.residentFlatMapping.findMany({
       where: {
@@ -45,7 +52,9 @@ export async function sendVisitorRingPush(
       ),
     );
 
-    if (tokens.length === 0) return;
+    if (tokens.length === 0) {
+      return { targetedTokens: 0, ok: true };
+    }
 
     const messages = tokens.map((to) => ({
       to,
@@ -53,7 +62,7 @@ export async function sendVisitorRingPush(
       body: `${payload.visitorName} (${payload.visitorType}) is waiting at Main Gate. Tap to Allow or Deny.`,
       sound: 'doorbell.wav',
       priority: 'high',
-      channelId: 'visitor-ring',
+      channelId: VISITOR_RING_CHANNEL_ID,
       ttl: 120,
       data: {
         type: 'VISITOR_RING',
@@ -78,8 +87,20 @@ export async function sendVisitorRingPush(
     if (!response.ok) {
       const text = await response.text().catch(() => '');
       console.warn(`Expo push failed (${response.status}): ${text}`);
+      return {
+        targetedTokens: tokens.length,
+        ok: false,
+        error: `HTTP ${response.status}: ${text}`,
+      };
     }
+
+    return { targetedTokens: tokens.length, ok: true };
   } catch (err) {
     console.warn('sendVisitorRingPush error:', err);
+    return {
+      targetedTokens: 0,
+      ok: false,
+      error: err instanceof Error ? err.message : 'Unknown push error',
+    };
   }
 }

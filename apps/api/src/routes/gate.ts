@@ -264,14 +264,14 @@ gateRouter.post(
     });
 
     emitToFlat(body.flatId, 'visitor:ring', log);
-    void sendVisitorRingPush({
+    const push = await sendVisitorRingPush({
       flatId: body.flatId,
       flatNumber: log.flat.flatNumber,
       ringId: log.id,
       visitorName: log.visitorName,
       visitorType: log.visitorType,
     });
-    res.status(201).json({ visitorLog: log });
+    res.status(201).json({ visitorLog: log, push });
   },
 );
 
