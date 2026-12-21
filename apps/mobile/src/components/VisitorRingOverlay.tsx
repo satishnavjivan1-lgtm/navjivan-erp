@@ -33,8 +33,54 @@ interface PendingRingItem {
 
 const DOORBELL_ASSET = require('../../assets/doorbell.wav');
 const RING_CHANNEL_ID = 'visitor-ring-v2';
+const RING_CATEGORY_ID = 'visitor-ring-actions';
 const RING_BG_TASK = 'NAVJIVAN_VISITOR_RING_TASK';
+const RING_PUSH_TASK = 'NAVJIVAN_PUSH_RING_TASK';
 const SEEN_BG_KEY = 'navjivan_seen_ring_ids';
+
+let activeRingSound: Audio.Sound | null = null;
+
+async function stopGlobalRingtone() {
+  Vibration.cancel();
+  if (activeRingSound) {
+    const active = activeRingSound;
+    activeRingSound = null;
+    try {
+      await active.stopAsync();
+    } catch {
+      // Ignore stop errors
+    }
+    try {
+      await active.unloadAsync();
+    } catch {
+      // Ignore unload errors
+    }
+  }
+}
+
+async function startGlobalRingtone() {
+  try {
+    await Audio.setAudioModeAsync({
+      playsInSilentModeIOS: true,
+      shouldDuckAndroid: false,
+      staysActiveInBackground: true,
+    });
+    await stopGlobalRingtone();
+    const { sound } = await Audio.Sound.createAsync(DOORBELL_ASSET, {
+      shouldPlay: true,
+      isLooping: true,
+      volume: 1.0,
+    });
+    activeRingSound = sound;
+  } catch {
+    // Fallback to vibration + notification
+  }
+  try {
+    Vibration.vibrate([0, 600, 350, 600], true);
+  } catch {
+    // Ignore vibration errors
+  }
+}
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -44,6 +90,17 @@ Notifications.setNotificationHandler({
     shouldSetBadge: true,
   }),
 });
+
+if (!TaskManager.isTaskDefined(RING_PUSH_TASK)) {
+  TaskManager.defineTask(RING_PUSH_TASK, async ({ data, error }) => {
+    if (error || !data) return;
+    try {
+      await startGlobalRingtone();
+    } catch {
+      // Ignore headless audio restrictions on strict OEMs
+    }
+  });
+}
 
 if (!TaskManager.isTaskDefined(RING_BG_TASK)) {
   TaskManager.defineTask(RING_BG_TASK, async () => {
@@ -73,6 +130,8 @@ if (!TaskManager.isTaskDefined(RING_BG_TASK)) {
               title: `🔔 Visitor at Gate (${ring.flat.flatNumber})`,
               body: `${ring.visitorName} (${ring.visitorType}) is waiting at Main Gate. Tap to Allow or Deny.`,
               sound: 'doorbell.wav',
+              categoryIdentifier: RING_CATEGORY_ID,
+              sticky: true,
               priority: Notifications.AndroidNotificationPriority.MAX,
               data: { ringId: ring.id },
             },
@@ -106,11 +165,22 @@ export function VisitorRingOverlay() {
   const [isMuted, setIsMuted] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const seenIdsRef = useRef<Set<string>>(new Set());
-  const soundRef = useRef<Audio.Sound | null>(null);
 
   useEffect(() => {
     (async () => {
       try {
+        await Notifications.setNotificationCategoryAsync(RING_CATEGORY_ID, [
+          {
+            identifier: 'ALLOW',
+            buttonTitle: 'Allow',
+            options: { opensAppToForeground: false },
+          },
+          {
+            identifier: 'DENY',
+            buttonTitle: 'Deny',
+            options: { isDestructive: true, opensAppToForeground: false },
+          },
+        ]);
         if (Platform.OS === 'android') {
           await Notifications.setNotificationChannelAsync(RING_CHANNEL_ID, {
             name: 'Visitor Doorbell Ring',
@@ -128,6 +198,11 @@ export function VisitorRingOverlay() {
           });
         }
         await Notifications.requestPermissionsAsync();
+        try {
+          await Notifications.registerTaskAsync(RING_PUSH_TASK);
+        } catch {
+          // Ignore if already registered or unsupported
+        }
         const isRegistered =
           await TaskManager.isTaskRegisteredAsync(RING_BG_TASK);
         if (!isRegistered) {
@@ -144,46 +219,12 @@ export function VisitorRingOverlay() {
   }, []);
 
   const stopRingtone = useCallback(async () => {
-    Vibration.cancel();
-    if (soundRef.current) {
-      const active = soundRef.current;
-      soundRef.current = null;
-      try {
-        await active.stopAsync();
-      } catch {
-        // Ignore stop errors
-      }
-      try {
-        await active.unloadAsync();
-      } catch {
-        // Ignore unload errors
-      }
-    }
+    await stopGlobalRingtone();
   }, []);
 
   const startRingtone = useCallback(async () => {
-    try {
-      await Audio.setAudioModeAsync({
-        playsInSilentModeIOS: true,
-        shouldDuckAndroid: false,
-        staysActiveInBackground: true,
-      });
-      await stopRingtone();
-      const { sound } = await Audio.Sound.createAsync(DOORBELL_ASSET, {
-        shouldPlay: true,
-        isLooping: true,
-        volume: 1.0,
-      });
-      soundRef.current = sound;
-    } catch {
-      // Fallback to vibration + notification
-    }
-    try {
-      Vibration.vibrate([0, 600, 350, 600], true);
-    } catch {
-      // Ignore vibration errors
-    }
-  }, [stopRingtone]);
+    await startGlobalRingtone();
+  }, []);
 
   const fireSystemNotification = useCallback(async (ring: PendingRingItem) => {
     try {
@@ -192,6 +233,8 @@ export function VisitorRingOverlay() {
           title: `🔔 Visitor at Gate (${ring.flat.flatNumber})`,
           body: `${ring.visitorName} (${ring.visitorType}) is waiting at Main Gate.`,
           sound: 'doorbell.wav',
+          categoryIdentifier: RING_CATEGORY_ID,
+          sticky: true,
           priority: Notifications.AndroidNotificationPriority.MAX,
           data: { ringId: ring.id },
         },
@@ -302,7 +345,28 @@ export function VisitorRingOverlay() {
     });
 
     const notifSub = Notifications.addNotificationResponseReceivedListener(
-      () => {
+      async (response) => {
+        const actionId = response.actionIdentifier;
+        const ringId = response.notification.request.content.data?.ringId as
+          | string
+          | undefined;
+        if (
+          ringId &&
+          (actionId === 'ALLOW' || actionId === 'DENY') &&
+          token
+        ) {
+          await stopRingtone();
+          await Notifications.dismissAllNotificationsAsync().catch(() => {});
+          await apiFetch(`/api/gate/visitors/${ringId}/decision`, {
+            method: 'PATCH',
+            token,
+            body: JSON.stringify({
+              decision: actionId === 'ALLOW' ? 'APPROVED' : 'DENIED',
+            }),
+          }).catch(() => {});
+          void fetchPendingRings();
+          return;
+        }
         setModalVisible(true);
         void fetchPendingRings();
       },
@@ -320,6 +384,7 @@ export function VisitorRingOverlay() {
   const handleMuteOrDismiss = async () => {
     setIsMuted(true);
     await stopRingtone();
+    await Notifications.dismissAllNotificationsAsync().catch(() => {});
     setModalVisible(false);
   };
 
@@ -330,6 +395,7 @@ export function VisitorRingOverlay() {
     if (!token || busyId) return;
     setBusyId(logId);
     await stopRingtone();
+    await Notifications.dismissAllNotificationsAsync().catch(() => {});
     try {
       await apiFetch(`/api/gate/visitors/${logId}/decision`, {
         method: 'PATCH',

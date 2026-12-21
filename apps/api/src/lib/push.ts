@@ -63,6 +63,7 @@ export async function sendVisitorRingPush(
       sound: 'doorbell.wav',
       priority: 'high',
       channelId: VISITOR_RING_CHANNEL_ID,
+      categoryId: 'visitor-ring-actions',
       ttl: 120,
       data: {
         type: 'VISITOR_RING',
