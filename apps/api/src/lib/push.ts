@@ -58,15 +58,13 @@ export async function sendVisitorRingPush(
 
     const messages = tokens.map((to) => ({
       to,
-      title: `🔔 Visitor at Gate (${payload.flatNumber})`,
-      body: `${payload.visitorName} (${payload.visitorType}) is waiting at Main Gate. Tap to Allow or Deny.`,
-      sound: 'doorbell.wav',
       priority: 'high',
-      channelId: VISITOR_RING_CHANNEL_ID,
-      categoryId: 'visitor-ring-actions',
+      _contentAvailable: true,
       ttl: 120,
       data: {
         type: 'VISITOR_RING',
+        title: `🔔 Visitor at Gate (${payload.flatNumber})`,
+        body: `${payload.visitorName} (${payload.visitorType}) is waiting at Main Gate. Tap to Allow or Deny.`,
         ringId: payload.ringId,
         flatId: payload.flatId,
         flatNumber: payload.flatNumber,

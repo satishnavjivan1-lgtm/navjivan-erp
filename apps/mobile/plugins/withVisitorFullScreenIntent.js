@@ -7,7 +7,7 @@ const {
 const fs = require('node:fs');
 const path = require('node:path');
 
-const VISITOR_RING_MODULE_KT = `package com.navjivan.erp
+const VISITOR_RING_HELPER_KT = `package com.navjivan.erp
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -15,32 +15,33 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
-import com.facebook.react.bridge.ReactApplicationContext
-import com.facebook.react.bridge.ReactContextBaseJavaModule
-import com.facebook.react.bridge.ReactMethod
 
-class VisitorRingModule(private val reactContext: ReactApplicationContext) :
-  ReactContextBaseJavaModule(reactContext) {
+object VisitorRingHelper {
+  private const val CHANNEL_ID = "visitor-ring-v2"
+  private const val NOTIF_ID = 9991
+  private var mediaPlayer: MediaPlayer? = null
 
-  override fun getName(): String = "VisitorRingModule"
-
-  @ReactMethod
-  fun showFullScreenRing(title: String, body: String) {
-    val ctx = reactContext.applicationContext
-    val channelId = "visitor-ring-v2"
-    val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+  fun showFullScreenRing(ctx: Context, title: String, body: String) {
+    val appCtx = ctx.applicationContext
+    val manager =
+      appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      val soundUri = Uri.parse("android.resource://" + ctx.packageName + "/raw/doorbell")
+      val soundUri =
+        Uri.parse("android.resource://" + appCtx.packageName + "/raw/doorbell")
       val attrs = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
         .build()
       val channel = NotificationChannel(
-        channelId,
+        CHANNEL_ID,
         "Visitor Doorbell Ring",
         NotificationManager.IMPORTANCE_HIGH
       ).apply {
@@ -52,7 +53,7 @@ class VisitorRingModule(private val reactContext: ReactApplicationContext) :
       manager.createNotificationChannel(channel)
     }
 
-    val launchIntent = Intent(ctx, MainActivity::class.java).apply {
+    val launchIntent = Intent(appCtx, MainActivity::class.java).apply {
       flags = Intent.FLAG_ACTIVITY_NEW_TASK or
         Intent.FLAG_ACTIVITY_CLEAR_TOP or
         Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -60,14 +61,14 @@ class VisitorRingModule(private val reactContext: ReactApplicationContext) :
     }
 
     val pendingIntent = PendingIntent.getActivity(
-      ctx,
-      9991,
+      appCtx,
+      NOTIF_ID,
       launchIntent,
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
-    val notification = NotificationCompat.Builder(ctx, channelId)
-      .setSmallIcon(ctx.applicationInfo.icon)
+    val notification = NotificationCompat.Builder(appCtx, CHANNEL_ID)
+      .setSmallIcon(appCtx.applicationInfo.icon)
       .setContentTitle(title)
       .setContentText(body)
       .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -79,14 +80,158 @@ class VisitorRingModule(private val reactContext: ReactApplicationContext) :
       .setContentIntent(pendingIntent)
       .build()
 
-    manager.notify(9991, notification)
+    manager.notify(NOTIF_ID, notification)
+    startNativeLoopingAudio(appCtx)
+
+    try {
+      appCtx.startActivity(launchIntent)
+    } catch (_: Exception) {
+      // Blocked when backgrounded without SYSTEM_ALERT_WINDOW; fullScreenIntent handles lockscreen
+    }
+  }
+
+  private fun startNativeLoopingAudio(appCtx: Context) {
+    try {
+      stopNativeAudio(appCtx)
+      val resId =
+        appCtx.resources.getIdentifier("doorbell", "raw", appCtx.packageName)
+      if (resId != 0) {
+        val mp = MediaPlayer().apply {
+          setAudioAttributes(
+            AudioAttributes.Builder()
+              .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+              .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+              .build()
+          )
+          val afd = appCtx.resources.openRawResourceFd(resId)
+          setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+          afd.close()
+          isLooping = true
+          prepare()
+          start()
+        }
+        mediaPlayer = mp
+      }
+    } catch (_: Exception) {
+    }
+
+    try {
+      val pattern = longArrayOf(0, 600, 350, 600)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val vm =
+          appCtx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+        vm.defaultVibrator.vibrate(VibrationEffect.createWaveform(pattern, 0))
+      } else {
+        @Suppress("DEPRECATION")
+        val v = appCtx.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          v.vibrate(VibrationEffect.createWaveform(pattern, 0))
+        } else {
+          @Suppress("DEPRECATION")
+          v.vibrate(pattern, 0)
+        }
+      }
+    } catch (_: Exception) {
+    }
+  }
+
+  private fun stopNativeAudio(appCtx: Context) {
+    try {
+      mediaPlayer?.let { mp ->
+        if (mp.isPlaying) mp.stop()
+        mp.release()
+      }
+    } catch (_: Exception) {
+    }
+    mediaPlayer = null
+
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val vm =
+          appCtx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+        vm.defaultVibrator.cancel()
+      } else {
+        @Suppress("DEPRECATION")
+        val v = appCtx.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        v.cancel()
+      }
+    } catch (_: Exception) {
+    }
+  }
+
+  fun cancelFullScreenRing(ctx: Context) {
+    val appCtx = ctx.applicationContext
+    stopNativeAudio(appCtx)
+    val manager =
+      appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    manager.cancel(NOTIF_ID)
+  }
+}
+`;
+
+const VISITOR_FCM_SERVICE_KT = `package com.navjivan.erp
+
+import com.google.firebase.messaging.RemoteMessage
+import expo.modules.notifications.service.ExpoFirebaseMessagingService
+import org.json.JSONObject
+
+class VisitorFirebaseMessagingService : ExpoFirebaseMessagingService() {
+  override fun onMessageReceived(remoteMessage: RemoteMessage) {
+    val data = remoteMessage.data
+    var isVisitorRing = data["type"] == "VISITOR_RING"
+    var title = data["title"] ?: "🔔 Visitor at Gate"
+    var body = data["body"] ?: "Guest waiting at Main Gate. Tap to Allow or Deny."
+
+    if (!isVisitorRing && data.containsKey("body")) {
+      try {
+        val json = JSONObject(data["body"] ?: "{}")
+        if (json.optString("type") == "VISITOR_RING") {
+          isVisitorRing = true
+          val flatNo = json.optString("flatNumber", "")
+          val vName = json.optString("visitorName", "Visitor")
+          val vType = json.optString("visitorType", "GUEST")
+          title = json.optString(
+            "title",
+            if (flatNo.isNotEmpty()) "🔔 Visitor at Gate ($flatNo)" else "🔔 Visitor at Gate"
+          )
+          body = json.optString(
+            "body",
+            "$vName ($vType) is waiting at Main Gate."
+          )
+        }
+      } catch (_: Exception) {
+      }
+    }
+
+    if (isVisitorRing) {
+      VisitorRingHelper.showFullScreenRing(applicationContext, title, body)
+      return
+    }
+
+    super.onMessageReceived(remoteMessage)
+  }
+}
+`;
+
+const VISITOR_RING_MODULE_KT = `package com.navjivan.erp
+
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactContextBaseJavaModule
+import com.facebook.react.bridge.ReactMethod
+
+class VisitorRingModule(private val reactContext: ReactApplicationContext) :
+  ReactContextBaseJavaModule(reactContext) {
+
+  override fun getName(): String = "VisitorRingModule"
+
+  @ReactMethod
+  fun showFullScreenRing(title: String, body: String) {
+    VisitorRingHelper.showFullScreenRing(reactContext, title, body)
   }
 
   @ReactMethod
   fun cancelFullScreenRing() {
-    val manager = reactContext.applicationContext
-      .getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-    manager.cancel(9991)
+    VisitorRingHelper.cancelFullScreenRing(reactContext)
   }
 }
 `;
@@ -120,6 +265,26 @@ module.exports = function withVisitorFullScreenIntent(config) {
       if (mainActivity) {
         mainActivity.$['android:showWhenLocked'] = 'true';
         mainActivity.$['android:turnScreenOn'] = 'true';
+      }
+    }
+    if (app) {
+      app.service = app.service || [];
+      const exists = app.service.some(
+        (s) => s.$['android:name'] === '.VisitorFirebaseMessagingService',
+      );
+      if (!exists) {
+        app.service.push({
+          $: {
+            'android:name': '.VisitorFirebaseMessagingService',
+            'android:exported': 'false',
+          },
+          'intent-filter': [
+            {
+              $: { 'android:priority': '100' },
+              action: [{ $: { 'android:name': 'com.google.firebase.MESSAGING_EVENT' } }],
+            },
+          ],
+        });
       }
     }
     return cfg;
@@ -168,6 +333,14 @@ module.exports = function withVisitorFullScreenIntent(config) {
         'app/src/main/java/com/navjivan/erp',
       );
       fs.mkdirSync(javaDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(javaDir, 'VisitorRingHelper.kt'),
+        VISITOR_RING_HELPER_KT,
+      );
+      fs.writeFileSync(
+        path.join(javaDir, 'VisitorFirebaseMessagingService.kt'),
+        VISITOR_FCM_SERVICE_KT,
+      );
       fs.writeFileSync(
         path.join(javaDir, 'VisitorRingModule.kt'),
         VISITOR_RING_MODULE_KT,
