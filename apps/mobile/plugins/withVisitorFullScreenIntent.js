@@ -2,6 +2,7 @@ const {
   withAndroidManifest,
   withDangerousMod,
   withMainActivity,
+  withMainApplication,
 } = require('@expo/config-plugins');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -126,13 +127,13 @@ module.exports = function withVisitorFullScreenIntent(config) {
 
   config = withMainActivity(config, (cfg) => {
     let contents = cfg.modResults.contents;
+    if (!contents.includes('import android.view.WindowManager')) {
+      contents = contents.replace(
+        'import android.os.Bundle',
+        'import android.os.Bundle\nimport android.view.WindowManager',
+      );
+    }
     if (!contents.includes('setShowWhenLocked(true)')) {
-      if (!contents.includes('import android.os.Build')) {
-        contents = contents.replace(
-          'import android.os.Bundle',
-          'import android.os.Build\nimport android.os.Bundle\nimport android.view.WindowManager',
-        );
-      }
       contents = contents.replace(
         'super.onCreate(null)',
         `super.onCreate(null)
@@ -141,6 +142,18 @@ module.exports = function withVisitorFullScreenIntent(config) {
       setTurnScreenOn(true)
     }
     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)`,
+      );
+    }
+    cfg.modResults.contents = contents;
+    return cfg;
+  });
+
+  config = withMainApplication(config, (cfg) => {
+    let contents = cfg.modResults.contents;
+    if (!contents.includes('VisitorRingPackage()')) {
+      contents = contents.replace(
+        'return packages',
+        'packages.add(VisitorRingPackage())\n            return packages',
       );
     }
     cfg.modResults.contents = contents;
@@ -163,18 +176,6 @@ module.exports = function withVisitorFullScreenIntent(config) {
         path.join(javaDir, 'VisitorRingPackage.kt'),
         VISITOR_RING_PACKAGE_KT,
       );
-
-      const mainAppPath = path.join(javaDir, 'MainApplication.kt');
-      if (fs.existsSync(mainAppPath)) {
-        let appKt = fs.readFileSync(mainAppPath, 'utf8');
-        if (!appKt.includes('VisitorRingPackage()')) {
-          appKt = appKt.replace(
-            'PackageList(this).packages.apply {',
-            'PackageList(this).packages.apply {\n              add(VisitorRingPackage())',
-          );
-          fs.writeFileSync(mainAppPath, appKt);
-        }
-      }
       return cfg;
     },
   ]);
