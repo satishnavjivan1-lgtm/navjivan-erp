@@ -18,11 +18,21 @@
         "VIBRATE",
         "POST_NOTIFICATIONS",
         "WAKE_LOCK",
-        "RECEIVE_BOOT_COMPLETED"
+        "RECEIVE_BOOT_COMPLETED",
+        "USE_FULL_SCREEN_INTENT",
+        "SYSTEM_ALERT_WINDOW",
+        "CAMERA"
       ]
     },
     "plugins": [
       "expo-router",
+      "./plugins/withVisitorFullScreenIntent",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Allow Navjivan ERP to take visitor photos at the gate."
+        }
+      ],
       [
         "expo-notifications",
         {

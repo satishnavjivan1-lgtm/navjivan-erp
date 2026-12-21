@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Alert,
   AppState,
+  Image,
   Modal,
+  NativeModules,
   Platform,
   Pressable,
   ScrollView,
@@ -26,6 +28,7 @@ interface PendingRingItem {
   visitorName: string;
   visitorType: string;
   vehicleNumber: string | null;
+  photoUrl?: string | null;
   checkInAt: string;
   flat: { id: string; flatNumber: string };
   guard: { name: string } | null;
@@ -42,6 +45,13 @@ let activeRingSound: Audio.Sound | null = null;
 
 async function stopGlobalRingtone() {
   Vibration.cancel();
+  if (Platform.OS === 'android') {
+    try {
+      NativeModules.VisitorRingModule?.cancelFullScreenRing();
+    } catch {
+      // Ignore native cancel errors
+    }
+  }
   if (activeRingSound) {
     const active = activeRingSound;
     activeRingSound = null;
@@ -95,6 +105,23 @@ if (!TaskManager.isTaskDefined(RING_PUSH_TASK)) {
   TaskManager.defineTask(RING_PUSH_TASK, async ({ data, error }) => {
     if (error || !data) return;
     try {
+      if (Platform.OS === 'android') {
+        const payload = data as {
+          notification?: { request?: { content?: { title?: string; body?: string } } };
+          data?: { visitorName?: string; flatNumber?: string; visitorType?: string };
+        };
+        const title =
+          payload?.notification?.request?.content?.title ||
+          (payload?.data?.flatNumber
+            ? `🔔 Visitor at Gate (${payload.data.flatNumber})`
+            : '🔔 Visitor at Gate');
+        const body =
+          payload?.notification?.request?.content?.body ||
+          (payload?.data?.visitorName
+            ? `${payload.data.visitorName} (${payload.data.visitorType || 'GUEST'}) is waiting at Main Gate.`
+            : 'Tap to Allow or Deny.');
+        NativeModules.VisitorRingModule?.showFullScreenRing(title, body);
+      }
       await startGlobalRingtone();
     } catch {
       // Ignore headless audio restrictions on strict OEMs
@@ -494,6 +521,13 @@ export function VisitorRingOverlay() {
                           Gate Ring by {ring.guard.name}
                         </Text>
                       ) : null}
+                      {ring.photoUrl ? (
+                        <Image
+                          source={{ uri: ring.photoUrl }}
+                          style={styles.visitorPhoto}
+                          resizeMode="cover"
+                        />
+                      ) : null}
 
                       <View style={styles.btnRow}>
                         <Pressable
@@ -625,6 +659,14 @@ const styles = StyleSheet.create({
   },
   flatText: { fontSize: 13, fontWeight: '600', color: '#334155' },
   guardText: { fontSize: 11, color: '#64748b' },
+  visitorPhoto: {
+    width: '100%',
+    height: 170,
+    borderRadius: 12,
+    marginTop: 6,
+    marginBottom: 4,
+    backgroundColor: '#e2e8f0',
+  },
   btnRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
   actionBtn: {
     flex: 1,

@@ -6,6 +6,7 @@ import {
   generateGatePin,
 } from '@navjivan/shared';
 import { prisma } from '../lib/prisma';
+import { cleanupExpiredVisitorPhotos } from '../lib/photo-cleanup';
 import { sendVisitorRingPush } from '../lib/push';
 import { emitToFlat, emitToSociety } from '../lib/socket';
 import {
@@ -158,6 +159,18 @@ gateRouter.get('/visitors', async (req: AuthenticatedRequest, res) => {
     return;
   }
 
+  if (societyId) {
+    await cleanupExpiredVisitorPhotos(societyId);
+  } else if (flatId) {
+    const flat = await prisma.flat.findUnique({
+      where: { id: flatId },
+      select: { societyId: true },
+    });
+    if (flat) {
+      await cleanupExpiredVisitorPhotos(flat.societyId);
+    }
+  }
+
   const logs = await prisma.visitorLog.findMany({
     where: {
       ...(flatId ? { flatId } : {}),
@@ -264,6 +277,7 @@ gateRouter.post(
     });
 
     emitToFlat(body.flatId, 'visitor:ring', log);
+    void cleanupExpiredVisitorPhotos(body.societyId);
     const push = await sendVisitorRingPush({
       flatId: body.flatId,
       flatNumber: log.flat.flatNumber,

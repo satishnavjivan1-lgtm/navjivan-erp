@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
+import { cleanupExpiredVisitorPhotos } from '../lib/photo-cleanup';
 import {
   authenticate,
   requireRole,
@@ -546,5 +547,51 @@ adminRouter.patch(
     });
 
     res.json({ proof: result });
+  },
+);
+
+const PhotoRetentionSchema = z.object({
+  visitorPhotoRetentionDays: z.number().int().min(1).max(365),
+});
+
+adminRouter.get('/societies/:societyId/photo-retention', async (req, res) => {
+  const societyId = String(req.params.societyId);
+  const society = await prisma.society.findUnique({
+    where: { id: societyId },
+    select: { id: true, visitorPhotoRetentionDays: true },
+  });
+  if (!society) {
+    res.status(404).json({ error: 'Society not found' });
+    return;
+  }
+  const activePhotoCount = await prisma.visitorLog.count({
+    where: { societyId, photoUrl: { not: null } },
+  });
+  res.json({
+    visitorPhotoRetentionDays: society.visitorPhotoRetentionDays,
+    activePhotoCount,
+  });
+});
+
+adminRouter.patch(
+  '/societies/:societyId/photo-retention',
+  validateBody(PhotoRetentionSchema),
+  async (req, res) => {
+    const societyId = String(req.params.societyId);
+    const { visitorPhotoRetentionDays } = req.body as z.infer<
+      typeof PhotoRetentionSchema
+    >;
+
+    const society = await prisma.society.update({
+      where: { id: societyId },
+      data: { visitorPhotoRetentionDays },
+      select: { id: true, visitorPhotoRetentionDays: true },
+    });
+
+    const clearedCount = await cleanupExpiredVisitorPhotos(societyId, true);
+    res.json({
+      visitorPhotoRetentionDays: society.visitorPhotoRetentionDays,
+      clearedCount,
+    });
   },
 );

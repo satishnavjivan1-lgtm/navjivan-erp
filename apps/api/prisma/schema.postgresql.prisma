@@ -19,9 +19,10 @@ model Society {
   city           String   @default("Ahmedabad")
   pincode        String?
   bannerUrl      String?
-  guardPhone     String?
-  emergencyPhone String?
-  createdAt      DateTime @default(now())
+  guardPhone                String?
+  emergencyPhone            String?
+  visitorPhotoRetentionDays Int      @default(10)
+  createdAt                 DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
   wings            Wing[]

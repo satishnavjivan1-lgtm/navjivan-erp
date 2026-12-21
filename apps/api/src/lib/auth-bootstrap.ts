@@ -18,6 +18,9 @@ async function runPostgresAuthBootstrap(): Promise<void> {
   await prisma.$executeRawUnsafe(
     `CREATE UNIQUE INDEX IF NOT EXISTS "User_username_key" ON "User"("username");`,
   );
+  await prisma.$executeRawUnsafe(
+    `ALTER TABLE "Society" ADD COLUMN IF NOT EXISTS "visitorPhotoRetentionDays" INTEGER NOT NULL DEFAULT 10;`,
+  );
 
   const seedUsers = [
     {

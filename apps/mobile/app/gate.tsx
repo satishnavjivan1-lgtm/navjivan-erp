@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { useMobileAuth } from '../src/lib/auth-context';
 import { apiFetch } from '../src/lib/api';
@@ -26,6 +28,7 @@ interface VisitorItem {
   visitorName: string;
   visitorType: string;
   status: string;
+  photoUrl?: string | null;
   flat?: { flatNumber: string };
 }
 
@@ -42,6 +45,8 @@ export default function MobileGateScreen() {
     user?.role === 'SECURITY_GUARD' ||
     user?.role === 'COMMITTEE_ADMIN' ||
     user?.role === 'SUPER_ADMIN';
+  const isAdmin =
+    user?.role === 'COMMITTEE_ADMIN' || user?.role === 'SUPER_ADMIN';
 
   const [visitorName, setVisitorName] = useState('');
   const [pinInput, setPinInput] = useState('');
@@ -54,6 +59,9 @@ export default function MobileGateScreen() {
   const [walkInType, setWalkInType] = useState<
     'DELIVERY' | 'GUEST' | 'CAB' | 'SERVICE'
   >('DELIVERY');
+  const [walkInPhotoUrl, setWalkInPhotoUrl] = useState<string | null>(null);
+  const [retentionDaysInput, setRetentionDaysInput] = useState('10');
+  const [activePhotoCount, setActivePhotoCount] = useState(0);
   const [flatSearch, setFlatSearch] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -98,8 +106,22 @@ export default function MobileGateScreen() {
       );
     }
 
+    if (isAdmin && societyId) {
+      reqs.push(
+        apiFetch<{ visitorPhotoRetentionDays: number; activePhotoCount: number }>(
+          `/api/admin/societies/${societyId}/photo-retention`,
+          { token },
+        )
+          .then((s) => {
+            setRetentionDaysInput(String(s.visitorPhotoRetentionDays));
+            setActivePhotoCount(s.activePhotoCount);
+          })
+          .catch(() => {}),
+      );
+    }
+
     await Promise.all(reqs);
-  }, [token, activeFlatId, isGuard, societyId, selectedFlatId]);
+  }, [token, activeFlatId, isGuard, isAdmin, societyId, selectedFlatId]);
 
   useEffect(() => {
     loadData().catch(() => {});
@@ -182,6 +204,63 @@ export default function MobileGateScreen() {
     }
   };
 
+  const handleTakeVisitorPhoto = async () => {
+    try {
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert(
+          'Camera Permission Needed',
+          'Please allow Camera access to capture visitor photo at the gate.',
+        );
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        quality: 0.35,
+        base64: true,
+        allowsEditing: false,
+      });
+      if (!result.canceled && result.assets[0]?.base64) {
+        setWalkInPhotoUrl(
+          `data:image/jpeg;base64,${result.assets[0].base64}`,
+        );
+      }
+    } catch {
+      Alert.alert('Camera Error', 'Could not open camera.');
+    }
+  };
+
+  const handleSaveRetentionDays = async () => {
+    if (!token || !societyId || busyAction) return;
+    const days = Number.parseInt(retentionDaysInput.trim(), 10);
+    if (!Number.isFinite(days) || days < 1 || days > 365) {
+      Alert.alert('Invalid Days', 'Please enter days between 1 and 365.');
+      return;
+    }
+    setBusyAction('retention');
+    try {
+      const res = await apiFetch<{
+        visitorPhotoRetentionDays: number;
+        clearedCount: number;
+      }>(`/api/admin/societies/${societyId}/photo-retention`, {
+        method: 'PATCH',
+        token,
+        body: JSON.stringify({ visitorPhotoRetentionDays: days }),
+      });
+      setNotice(
+        `Visitor photos will auto-delete after ${res.visitorPhotoRetentionDays} days (cleared ${res.clearedCount} old photos).`,
+      );
+      await loadData();
+    } catch (err) {
+      Alert.alert(
+        'Save Failed',
+        err instanceof Error ? err.message : 'Could not update setting',
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const handleWalkInRing = async () => {
     if (busyAction) return;
     if (!token || !societyId || !selectedFlatId) {
@@ -202,9 +281,11 @@ export default function MobileGateScreen() {
           flatId: selectedFlatId,
           visitorName: walkInName.trim(),
           visitorType: walkInType,
+          ...(walkInPhotoUrl ? { photoUrl: walkInPhotoUrl } : {}),
         }),
       });
       setWalkInName('');
+      setWalkInPhotoUrl(null);
       const targetFlat = flats.find((f) => f.id === selectedFlatId);
       setNotice(
         `Ring sent to Flat ${targetFlat?.flatNumber || ''} for approval!`,
@@ -398,6 +479,36 @@ export default function MobileGateScreen() {
                 placeholder="Visitor / Delivery Name"
                 style={styles.input}
               />
+
+              <View style={styles.photoRow}>
+                <Pressable
+                  onPress={handleTakeVisitorPhoto}
+                  style={({ pressed }) => [
+                    styles.photoBtn,
+                    pressed && { opacity: 0.75 },
+                  ]}
+                >
+                  <Text style={styles.photoBtnText}>
+                    {walkInPhotoUrl ? '📷 Retake Photo' : '📷 Take Visitor Photo'}
+                  </Text>
+                </Pressable>
+                {walkInPhotoUrl ? (
+                  <Pressable
+                    onPress={() => setWalkInPhotoUrl(null)}
+                    style={styles.removePhotoBtn}
+                  >
+                    <Text style={styles.removePhotoText}>✕ Remove</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+              {walkInPhotoUrl ? (
+                <Image
+                  source={{ uri: walkInPhotoUrl }}
+                  style={styles.previewPhoto}
+                  resizeMode="cover"
+                />
+              ) : null}
+
               <Pressable
                 disabled={busyAction === 'ring'}
                 style={({ pressed }) => [
@@ -468,6 +579,13 @@ export default function MobileGateScreen() {
           ) : (
             visitors.slice(0, 12).map((v) => (
               <View key={v.id} style={styles.row}>
+                {v.photoUrl ? (
+                  <Image
+                    source={{ uri: v.photoUrl }}
+                    style={styles.logThumb}
+                    resizeMode="cover"
+                  />
+                ) : null}
                 <View style={{ flex: 1 }}>
                   <Text style={styles.rowTitle}>
                     {v.visitorName}
@@ -507,6 +625,40 @@ export default function MobileGateScreen() {
             ))
           )}
         </View>
+
+        {isAdmin && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>
+              Admin: Auto-Delete Visitor Photos
+            </Text>
+            <Text style={styles.rowSub}>
+              Active stored photos: {activePhotoCount} • Older photos are
+              cleared automatically after these many days:
+            </Text>
+            <View style={styles.retentionRow}>
+              <TextInput
+                value={retentionDaysInput}
+                onChangeText={setRetentionDaysInput}
+                keyboardType="number-pad"
+                placeholder="10"
+                style={[styles.input, { flex: 1, marginBottom: 0 }]}
+              />
+              <Pressable
+                disabled={busyAction === 'retention'}
+                onPress={handleSaveRetentionDays}
+                style={({ pressed }) => [
+                  styles.primaryBtn,
+                  { paddingHorizontal: 18 },
+                  (busyAction === 'retention' || pressed) && { opacity: 0.7 },
+                ]}
+              >
+                <Text style={styles.btnText}>
+                  {busyAction === 'retention' ? 'Saving...' : 'Save Days'}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -633,5 +785,48 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: 8,
     marginBottom: 10,
+  },
+  photoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 10,
+  },
+  photoBtn: {
+    flex: 1,
+    backgroundColor: '#f1f5f9',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  photoBtnText: { fontSize: 13, fontWeight: '700', color: '#0f172a' },
+  removePhotoBtn: {
+    backgroundColor: '#fee2e2',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  removePhotoText: { fontSize: 12, fontWeight: '700', color: '#b91c1c' },
+  previewPhoto: {
+    width: '100%',
+    height: 160,
+    borderRadius: 10,
+    marginBottom: 10,
+    backgroundColor: '#e2e8f0',
+  },
+  logThumb: {
+    width: 44,
+    height: 44,
+    borderRadius: 8,
+    marginRight: 10,
+    backgroundColor: '#e2e8f0',
+  },
+  retentionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 10,
   },
 });
